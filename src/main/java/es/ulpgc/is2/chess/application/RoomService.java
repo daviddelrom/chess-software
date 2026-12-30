@@ -170,6 +170,25 @@ public final class RoomService {
         }
     }
 
+    public RoomOperationResult getLegalMoves(String roomCode, String playerSessionId, Square from) {
+        Objects.requireNonNull(from, "from");
+        var lookup = findRoomForOperation(roomCode, playerSessionId);
+        if (lookup.error().isPresent()) {
+            return lookup.error().orElseThrow();
+        }
+        var room = lookup.room().orElseThrow();
+        if (room.status() == RoomStatus.WAITING) {
+            return new GameNotStarted();
+        }
+        if (room.status() == RoomStatus.FINISHED) {
+            return new GameFinished();
+        }
+        if (playerSide(room, playerSessionId) != room.position().sideToMove()) {
+            return new NotYourTurn();
+        }
+        return new LegalMoves(chessRules.legalMovesFrom(room.position(), from));
+    }
+
     public RoomOperationResult offerDraw(String roomCode, String playerSessionId) {
         while (true) {
             var lookup = findRoomForOperation(roomCode, playerSessionId);
@@ -248,6 +267,26 @@ public final class RoomService {
                 .noneMatch(player -> player.playerSessionId().equals(playerSessionId))) {
             return new InvalidSession();
         }
+        return gameHistory(foundRoom);
+    }
+
+    public RoomOperationResult getFinishedGameHistoryByRoom(String roomCode) {
+        var normalizedCode = normalizeRoomCode(roomCode);
+        if (normalizedCode.isEmpty()) {
+            return new RoomNotFound(roomCode == null ? "" : roomCode);
+        }
+        var room = repository.findByCode(normalizedCode.orElseThrow());
+        if (room.isEmpty()) {
+            return new RoomNotFound(normalizedCode.orElseThrow());
+        }
+        var foundRoom = room.orElseThrow();
+        if (foundRoom.status() != RoomStatus.FINISHED) {
+            return new GameNotFinished();
+        }
+        return gameHistory(foundRoom);
+    }
+
+    private GameHistory gameHistory(Room foundRoom) {
         return new GameHistory(
                 foundRoom.gameId(),
                 foundRoom.players().stream()

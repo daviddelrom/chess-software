@@ -94,4 +94,15 @@ test("fake sessions can retrieve an authorized completed game history", async ()
         () => black.getGameHistory(created.gameId, "outsider"),
         { code: "invalid_session" },
     );
+    assert.deepEqual(await black.getGameHistoryByRoom(created.roomCode), history);
+});
+
+test("fake refuses fabricated legal moves and unfinished public history", async () => {
+    const storage = new SharedStorage();
+    const fake = new RoomUseCases(new FakeRoomServicePort({ storage, sessionId: "white" }));
+    const created = await fake.createRoom("White");
+    assert.throws(() => fake.getLegalMoves(created.roomCode, created.playerSessionId, "e2"),
+        { code: "legal_moves_unsupported" });
+    assert.throws(() => fake.getGameHistoryByRoom(created.roomCode), { code: "game_not_finished" });
+    assert.throws(() => fake.getGameHistoryByRoom("NOPE"), { code: "room_not_found" });
 });

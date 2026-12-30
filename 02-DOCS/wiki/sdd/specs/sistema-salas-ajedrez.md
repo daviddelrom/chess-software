@@ -57,6 +57,16 @@ Un jugador puede iniciar una sala indicando un nombre temporal y compartir el c�
 
 No se requieren cuentas. La sala admite dos jugadores; no se incluye un rol de espectador.
 
+### Ampliación aprobada: interfaz y consulta por código
+
+El estudiante pausó el plan tras T015 y aprobó las siguientes mejoras:
+
+- La entrada solicita primero un alias. El lobby distingue crear sala, elegir una sala abierta, unirse con código y consultar partidas.
+- Al entrar en la partida se oculta el lobby. Las casillas del tablero son cuadradas y el tablero se orienta hacia el color del jugador: blancas desde abajo para blancas y negras desde abajo para negras.
+- El turno propio y el turno del rival se distinguen claramente. Al seleccionar una pieza se resaltan únicamente destinos legales calculados por el backend. La promoción permite elegir la pieza.
+- «Mis partidas» se conserva en el navegador y dispositivo donde se jugó, sin cuentas. Las partidas anteriores no registradas en ese navegador no aparecen automáticamente.
+- El histórico de una partida terminada puede consultarse usando el mismo código de sala. El estudiante acepta que quien conozca o adivine ese código pueda leer los alias y las jugadas. El código no autoriza a mover piezas ni a consultar el estado de una partida activa.
+
 ## Qué resultado obtiene
 
 - Al crear una sala, el primer jugador obtiene un código que puede compartir.

@@ -437,7 +437,8 @@ input::placeholder {
     width: 100%;
     max-width: 620px;
     aspect-ratio: 1;
-    grid-template-columns: repeat(8, 1fr);
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-rows: repeat(8, minmax(0, 1fr));
     overflow: hidden;
     border: 7px solid #253d2e;
     border-radius: 7px;
@@ -471,6 +472,19 @@ input::placeholder {
 .square-selected {
     box-shadow: inset 0 0 0 4px var(--gold);
 }
+
+.square-legal {
+    box-shadow: inset 0 0 0 4px rgb(232 190 90 / 65%);
+}
+
+.promotion-choice, .heading-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.promotion-choice { margin-top: 12px; }
 
 .piece-white {
     color: #fffdf6;

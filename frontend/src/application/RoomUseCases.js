@@ -8,6 +8,8 @@ const operations = [
     "respondToDrawOffer",
     "heartbeat",
     "getGameHistory",
+    "getLegalMoves",
+    "getGameHistoryByRoom",
 ];
 
 export class RoomUseCases {
@@ -56,5 +58,13 @@ export class RoomUseCases {
 
     getGameHistory(gameId, playerSessionId) {
         return this.#roomServicePort.getGameHistory(gameId, playerSessionId);
+    }
+
+    getLegalMoves(roomCode, playerSessionId, from) {
+        return this.#roomServicePort.getLegalMoves(roomCode, playerSessionId, from);
+    }
+
+    getGameHistoryByRoom(roomCode) {
+        return this.#roomServicePort.getGameHistoryByRoom(roomCode);
     }
 }

@@ -34,4 +34,12 @@ export class RoomServicePort {
     async getGameHistory() {
         throw new Error("getGameHistory must be implemented");
     }
+
+    async getLegalMoves() {
+        throw new Error("getLegalMoves must be implemented");
+    }
+
+    async getGameHistoryByRoom() {
+        throw new Error("getGameHistoryByRoom must be implemented");
+    }
 }

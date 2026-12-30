@@ -79,6 +79,14 @@ export class HttpRoomServiceAdapter extends RoomServicePort {
         return this.#request(`/api/games/${encodeURIComponent(gameId)}/history`, { playerSessionId });
     }
 
+    getLegalMoves(roomCode, playerSessionId, from) {
+        return this.#request(`/api/rooms/${encodeURIComponent(roomCode)}/legal-moves?from=${encodeURIComponent(from)}`, { playerSessionId });
+    }
+
+    getGameHistoryByRoom(roomCode) {
+        return this.#request(`/api/games/by-room/${encodeURIComponent(roomCode)}/history`);
+    }
+
     async #request(path, { method = "GET", playerSessionId, body } = {}) {
         const headers = {};
         if (body !== undefined) {

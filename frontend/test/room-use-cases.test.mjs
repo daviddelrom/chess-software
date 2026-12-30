@@ -139,6 +139,8 @@ test("HTTP adapter maps every port operation to its REST route and payload", asy
     await useCases.respondToDrawOffer("ABC123", "session-response", "ACCEPT");
     await useCases.heartbeat("ABC123", "session-heartbeat");
     await useCases.getGameHistory("game-1", "session-history");
+    await useCases.getLegalMoves("ABC123", "session-moves", "e2");
+    await useCases.getGameHistoryByRoom("ABC123");
 
     assert.deepEqual(requests.map(({ method, url, authorization, body }) => ({
         method,
@@ -183,6 +185,8 @@ test("HTTP adapter maps every port operation to its REST route and payload", asy
             authorization: "Bearer session-history",
             body: null,
         },
+        { method: "GET", url: "/api/rooms/ABC123/legal-moves?from=e2", authorization: "Bearer session-moves", body: null },
+        { method: "GET", url: "/api/games/by-room/ABC123/history", authorization: null, body: null },
     ]);
 });
 
@@ -197,6 +201,8 @@ test("RoomUseCases accepts structural test doubles and rejects incomplete ports"
         "respondToDrawOffer",
         "heartbeat",
         "getGameHistory",
+        "getLegalMoves",
+        "getGameHistoryByRoom",
     ].map((operation) => [operation, async () => null]));
 
     assert.ok(new RoomUseCases(operations));

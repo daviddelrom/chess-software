@@ -7,6 +7,35 @@ import java.util.Objects;
 import java.util.Optional;
 
 public final class ChessRules {
+    public List<Move> legalMovesFrom(BoardPosition position, Square from) {
+        Objects.requireNonNull(position, "position");
+        Objects.requireNonNull(from, "from");
+        var piece = position.pieceAt(from);
+        if (piece.isEmpty() || piece.orElseThrow().color() != position.sideToMove()) {
+            return List.of();
+        }
+        var moves = new ArrayList<Move>();
+        for (char file = 'a'; file <= 'h'; file++) {
+            for (int rank = 1; rank <= 8; rank++) {
+                var to = new Square(file, rank);
+                if (isPromotionDestination(piece.orElseThrow(), to)) {
+                    for (var promotion : legalPromotionTypes()) {
+                        var move = new Move(from, to, promotion);
+                        if (evaluateMove(position, move) instanceof LegalMove) {
+                            moves.add(move);
+                        }
+                    }
+                } else {
+                    var move = new Move(from, to);
+                    if (evaluateMove(position, move) instanceof LegalMove) {
+                        moves.add(move);
+                    }
+                }
+            }
+        }
+        return List.copyOf(moves);
+    }
+
     public MoveValidation evaluateMove(BoardPosition position, Move move) {
         Objects.requireNonNull(position, "position");
         Objects.requireNonNull(move, "move");

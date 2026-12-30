@@ -11,12 +11,14 @@ import es.ulpgc.is2.chess.application.DrawOfferAlreadyPending;
 import es.ulpgc.is2.chess.application.GameFinished;
 import es.ulpgc.is2.chess.application.GameHistory;
 import es.ulpgc.is2.chess.application.GameNotFound;
+import es.ulpgc.is2.chess.application.GameNotFinished;
 import es.ulpgc.is2.chess.application.GameNotStarted;
 import es.ulpgc.is2.chess.application.InvalidInput;
 import es.ulpgc.is2.chess.application.InvalidInputReason;
 import es.ulpgc.is2.chess.application.InvalidMove;
 import es.ulpgc.is2.chess.application.InvalidSession;
 import es.ulpgc.is2.chess.application.JoinRoomResult;
+import es.ulpgc.is2.chess.application.LegalMoves;
 import es.ulpgc.is2.chess.application.NoPendingDrawOffer;
 import es.ulpgc.is2.chess.application.NotDrawOfferRecipient;
 import es.ulpgc.is2.chess.application.NotYourTurn;
@@ -84,11 +86,13 @@ public final class RoomHttpApi {
         app.post("/api/rooms", this::createRoom);
         app.post("/api/rooms/{roomCode}/join", this::joinRoom);
         app.get("/api/rooms/{roomCode}", this::getRoomState);
+        app.get("/api/rooms/{roomCode}/legal-moves", this::getLegalMoves);
         app.post("/api/rooms/{roomCode}/moves", this::playMove);
         app.post("/api/rooms/{roomCode}/draw-offers", this::offerDraw);
         app.post("/api/rooms/{roomCode}/draw-offers/response", this::respondToDrawOffer);
         app.post("/api/rooms/{roomCode}/heartbeat", this::heartbeat);
         app.get("/api/games/{gameId}/history", this::getGameHistory);
+        app.get("/api/games/by-room/{roomCode}/history", this::getGameHistoryByRoom);
     }
 
     private void registerExceptionHandlers(Javalin app) {
@@ -160,6 +164,23 @@ public final class RoomHttpApi {
         writeOperationResult(context, result);
     }
 
+    private void getLegalMoves(Context context) {
+        var roomCode = requireValidRoomCode(context.pathParam("roomCode"));
+        var fromValues = context.queryParams("from");
+        if (fromValues.size() != 1) {
+            throw badRequest("bad_request", "Se requiere una casilla de origen.");
+        }
+        var from = parseSquare(fromValues.getFirst());
+        var result = roomService.getLegalMoves(roomCode, requireSessionId(context), from);
+        if (result instanceof LegalMoves legalMoves) {
+            writeJson(context, 200, new LegalMovesResponse(legalMoves.moves().stream()
+                    .map(LegalMoveResponse::from)
+                    .toList()));
+        } else {
+            writeOperationResult(context, result);
+        }
+    }
+
     private void offerDraw(Context context) {
         var roomCode = requireValidRoomCode(context.pathParam("roomCode"));
         if (!context.body().isBlank()) {
@@ -204,6 +225,18 @@ public final class RoomHttpApi {
             writeError(context, 403, "invalid_session", "La sesión no es válida para esta partida.");
         } else {
             throw new IllegalStateException("Unsupported game history result");
+        }
+    }
+
+    private void getGameHistoryByRoom(Context context) {
+        var roomCode = requireValidRoomCode(context.pathParam("roomCode"));
+        var result = roomService.getFinishedGameHistoryByRoom(roomCode);
+        if (result instanceof GameHistory history) {
+            writeJson(context, 200, GameHistoryResponse.from(history));
+        } else if (result instanceof GameNotFinished) {
+            writeError(context, 409, "game_not_finished", "La partida todavía no ha terminado.");
+        } else {
+            writeOperationResult(context, result);
         }
     }
 
@@ -431,6 +464,18 @@ public final class RoomHttpApi {
     private record PieceResponse(String square, PieceColor color, PieceType type) {
         private static PieceResponse from(Square square, Piece piece) {
             return new PieceResponse(coordinate(square), piece.color(), piece.type());
+        }
+    }
+
+    private record LegalMovesResponse(List<LegalMoveResponse> moves) {
+    }
+
+    private record LegalMoveResponse(String from, String to, String promotion) {
+        private static LegalMoveResponse from(Move move) {
+            return new LegalMoveResponse(
+                    coordinate(move.from()),
+                    coordinate(move.to()),
+                    move.promotion().map(Enum::name).orElse(null));
         }
     }
 

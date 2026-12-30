@@ -219,3 +219,16 @@ slug: sistema-salas-ajedrez
 - decision: definir `timestamps` como `{ createdAt, finishedAt }` ISO-8601; permitir `null` únicamente cuando no hay fecha registrada o la partida aún no ha terminado. No se implementa una lista histórica por usuario, fuera del alcance de T015.
 - traceability: AC9, AC10, AC11, AC15.
 - commit: `feat: add game history endpoint and UI`.
+
+## Pausa del plan — Versiones 0.1.0 y 0.2.0
+
+- scope: el estudiante pausó el plan tras T015 y aprobó un rediseño del lobby, tablero y consulta de partidas; T016–T018 permanecen pendientes.
+- versioning: Maven y frontend usan la misma versión. La versión inicial `0.1.0` se publicó con la etiqueta Git `v0.1.0`; el rediseño se entrega como `0.2.0` con etiqueta `v0.2.0`. El formato de commits y el significado de los incrementos se registran en las decisiones.
+- lobby: primero se solicita el alias; después se distinguen crear sala, elegir una sala abierta, unirse con código y consultar partidas. Al entrar en una sala se oculta el lobby; se puede volver y reabrir salas guardadas en el navegador.
+- board: se orienta hacia el lado de cada jugador, diferencia el turno propio del rival y muestra únicamente destinos legales calculados por el backend. Si hay promoción, el jugador elige la pieza. Las casillas se mantuvieron cuadradas en la comprobación real de escritorio y móvil.
+- history: las salas propias se recuerdan en el almacenamiento local del navegador, junto con la sesión necesaria para reabrirlas. Si el almacenamiento falla o está dañado, se muestra un aviso y no se sobrescriben los datos ilegibles. Un histórico finalizado también se puede consultar sin sesión usando el código de sala; el estudiante acepta que quien lo conozca o adivine pueda ver alias y jugadas.
+- backend: `GET /api/rooms/{roomCode}/legal-moves?from={square}` requiere sesión y turno; `GET /api/games/by-room/{roomCode}/history` solo permite consultar partidas finalizadas y devuelve `409 game_not_finished` durante una partida. Ambas son consultas sin mutación.
+- tests: `./mvnw clean verify` pasó con 147 pruebas Java; `node --test frontend/test/*.test.mjs` pasó con 26 pruebas. La integración con backend real comprobó movimientos legales, error fuera de turno, histórico no disponible antes de finalizar y consulta por código al terminar.
+- browser: en dos páginas se crearon y unieron salas, se comprobó la orientación de negras (`h1` arriba a la izquierda), se resaltaron `e3` y `e4` para el peón de `e2`, se jugó `e2`–`e4`, se aceptaron tablas y se consultó el histórico por código. La diferencia máxima de anchura y altura de las casillas fue inferior a 0,02 píxeles en escritorio y cero en la vista móvil comprobada.
+- limitation: las partidas anteriores que el navegador no hubiera guardado no aparecerán automáticamente en «mis partidas»; se pueden consultar mediante su código de sala mientras sigan almacenadas en el servidor.
+- next: retomar T016 cuando el estudiante lo indique.

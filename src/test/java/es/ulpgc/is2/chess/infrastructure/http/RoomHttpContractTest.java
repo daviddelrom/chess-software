@@ -10,13 +10,23 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import es.ulpgc.is2.chess.application.RoomService;
 import es.ulpgc.is2.chess.application.SecureRoomIdGenerator;
+import es.ulpgc.is2.chess.domain.BoardPosition;
+import es.ulpgc.is2.chess.domain.CastlingRight;
 import es.ulpgc.is2.chess.domain.ChessRules;
+import es.ulpgc.is2.chess.domain.Piece;
+import es.ulpgc.is2.chess.domain.PieceColor;
+import es.ulpgc.is2.chess.domain.PieceType;
+import es.ulpgc.is2.chess.domain.Room;
+import es.ulpgc.is2.chess.domain.Square;
 import es.ulpgc.is2.chess.infrastructure.SqliteRoomRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.util.Map;
+import java.util.Set;
 import io.javalin.Javalin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,10 +43,11 @@ class RoomHttpContractTest {
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private Javalin server;
     private String baseUrl;
+    private SqliteRoomRepository repository;
 
     @BeforeEach
     void startServer() {
-        var repository = new SqliteRoomRepository(temporaryDirectory.resolve("chess.db"));
+        repository = new SqliteRoomRepository(temporaryDirectory.resolve("chess.db"));
         var service = new RoomService(repository, new SecureRoomIdGenerator(), new ChessRules());
         server = RoomHttpApi.create(service).start(0);
         baseUrl = "http://localhost:" + server.port();
@@ -356,6 +367,9 @@ class RoomHttpContractTest {
         var joined = joinRoom(roomCode, "Black");
         var blackSession = joined.get("playerSessionId").getAsString();
 
+        var unfinished = send("GET", "/api/games/by-room/" + roomCode + "/history", null, null, null);
+        assertEquals(409, unfinished.statusCode());
+        assertError(unfinished, "game_not_finished");
         assertEquals(200, send(
                 "POST",
                 "/api/rooms/" + roomCode + "/moves",
@@ -402,6 +416,15 @@ class RoomHttpContractTest {
         assertEquals(200, blackHistory.statusCode());
         assertEquals(history, body(blackHistory));
 
+        var beforePublicRead = storedPayload(roomCode);
+        var publicHistory = send("GET", "/api/games/by-room/" + roomCode.toLowerCase() + "/history",
+                null, null, null);
+        assertEquals(200, publicHistory.statusCode());
+        assertEquals(history, body(publicHistory));
+        assertFalse(publicHistory.body().contains(whiteSession));
+        assertFalse(publicHistory.body().contains(blackSession));
+        assertEquals(beforePublicRead, storedPayload(roomCode));
+
         var unauthorized = send("GET", "/api/games/" + gameId + "/history", null, "outsider", null);
         assertEquals(403, unauthorized.statusCode());
         assertError(unauthorized, "invalid_session");
@@ -421,6 +444,165 @@ class RoomHttpContractTest {
         var currentState = send("GET", "/api/rooms/" + roomCode, null, whiteSession, null);
         assertEquals("FINISHED", body(currentState).get("status").getAsString());
         assertEquals(2, body(currentState).getAsJsonArray("recentMoves").size());
+    }
+
+    @Test
+    void legalMoveQueryChecksSessionStateAndInputWithoutMutatingRoom() throws Exception {
+        var created = createRoom("White");
+        var code = created.get("roomCode").getAsString();
+        var white = created.get("playerSessionId").getAsString();
+        var path = "/api/rooms/" + code + "/legal-moves";
+        var waiting = send("GET", path + "?from=e2", null, white, null);
+        assertEquals(409, waiting.statusCode());
+        assertError(waiting, "game_not_started");
+        var waitingHistory = send("GET", "/api/games/by-room/" + code + "/history", null, null, null);
+        assertEquals(409, waitingHistory.statusCode());
+        assertError(waitingHistory, "game_not_finished");
+        var black = joinRoom(code, "Black").get("playerSessionId").getAsString();
+        var before = body(send("GET", "/api/rooms/" + code, null, white, null));
+        var storedBefore = storedPayload(code);
+
+        var response = send("GET", path + "?from=E2", null, white, null);
+        assertEquals(200, response.statusCode());
+        assertEquals(JsonParser.parseString(
+                "{\"moves\":[{\"from\":\"e2\",\"to\":\"e3\",\"promotion\":null},"
+                + "{\"from\":\"e2\",\"to\":\"e4\",\"promotion\":null}]}"), body(response));
+        assertEquals(0, body(send("GET", path + "?from=e7", null, white, null))
+                .getAsJsonArray("moves").size());
+        assertEquals(0, body(send("GET", path + "?from=e3", null, white, null))
+                .getAsJsonArray("moves").size());
+
+        var noAuth = send("GET", path + "?from=e2", null, null, null);
+        assertEquals(403, noAuth.statusCode());
+        assertError(noAuth, "invalid_session");
+        var outsider = send("GET", path + "?from=e2", null, "outsider", null);
+        assertEquals(403, outsider.statusCode());
+        assertError(outsider, "invalid_session");
+        var wrongTurn = send("GET", path + "?from=e2", null, black, null);
+        assertEquals(409, wrongTurn.statusCode());
+        assertError(wrongTurn, "not_your_turn");
+        for (var query : new String[] {"", "?from=", "?from=i2", "?from=e2&from=e4"}) {
+            var invalid = send("GET", path + query, null, white, null);
+            assertEquals(400, invalid.statusCode());
+            assertError(invalid, "bad_request");
+        }
+        var missing = send("GET", "/api/rooms/ZZZ999/legal-moves?from=e2", null, white, null);
+        assertEquals(404, missing.statusCode());
+        assertError(missing, "room_not_found");
+        var invalidRoom = send("GET", "/api/games/by-room/short/history", null, null, null);
+        assertEquals(400, invalidRoom.statusCode());
+        assertError(invalidRoom, "room_code_invalid");
+        var missingHistory = send("GET", "/api/games/by-room/ZZZ999/history", null, null, null);
+        assertEquals(404, missingHistory.statusCode());
+        assertError(missingHistory, "room_not_found");
+        assertEquals(before, body(send("GET", "/api/rooms/" + code, null, white, null)));
+        assertEquals(storedBefore, storedPayload(code));
+
+        assertEquals(200, send("POST", "/api/rooms/" + code + "/moves",
+                "{\"from\":\"e2\",\"to\":\"e4\",\"promotion\":null}", white, null).statusCode());
+        var blackMoves = send("GET", path + "?from=e7", null, black, null);
+        assertEquals(200, blackMoves.statusCode());
+        assertEquals(2, body(blackMoves).getAsJsonArray("moves").size());
+        var whiteOutOfTurn = send("GET", path + "?from=e4", null, white, null);
+        assertEquals(409, whiteOutOfTurn.statusCode());
+        assertError(whiteOutOfTurn, "not_your_turn");
+
+        send("POST", "/api/rooms/" + code + "/draw-offers", null, white, null);
+        send("POST", "/api/rooms/" + code + "/draw-offers/response",
+                "{\"response\":\"ACCEPT\"}", black, null);
+        var finished = send("GET", path + "?from=e2", null, white, null);
+        assertEquals(409, finished.statusCode());
+        assertError(finished, "game_finished");
+    }
+
+    @Test
+    void serializesAllPromotionChoices() throws Exception {
+        var created = createRoom("White");
+        var code = created.get("roomCode").getAsString();
+        var white = created.get("playerSessionId").getAsString();
+        joinRoom(code, "Black");
+        var position = BoardPosition.reconstruct(Map.of(
+                new Square('e', 1), new Piece(PieceColor.WHITE, PieceType.KING),
+                new Square('h', 8), new Piece(PieceColor.BLACK, PieceType.KING),
+                new Square('a', 7), new Piece(PieceColor.WHITE, PieceType.PAWN)),
+                PieceColor.WHITE, Set.of(), null, 0);
+        setPosition(code, position);
+        var before = storedPayload(code);
+        var response = send("GET", "/api/rooms/" + code + "/legal-moves?from=a7", null, white, null);
+        assertEquals(200, response.statusCode());
+        var moves = body(response).getAsJsonArray("moves");
+        assertEquals(4, moves.size());
+        var promotions = new java.util.HashSet<String>();
+        for (var element : moves) {
+            var move = element.getAsJsonObject();
+            assertEquals("a7", move.get("from").getAsString());
+            assertEquals("a8", move.get("to").getAsString());
+            promotions.add(move.get("promotion").getAsString());
+        }
+        assertEquals(Set.of("QUEEN", "ROOK", "BISHOP", "KNIGHT"), promotions);
+        assertEquals(before, storedPayload(code));
+        assertEquals(new Piece(PieceColor.WHITE, PieceType.PAWN),
+                repository.findByCode(code).orElseThrow().position().pieceAt(new Square('a', 7)).orElseThrow());
+    }
+
+    @Test
+    void legalMoveHttpResponseHonorsCheckCastlingAndEnPassant() throws Exception {
+        var created = createRoom("White");
+        var code = created.get("roomCode").getAsString();
+        var white = created.get("playerSessionId").getAsString();
+        joinRoom(code, "Black");
+        var whiteKing = new Piece(PieceColor.WHITE, PieceType.KING);
+        var whiteRook = new Piece(PieceColor.WHITE, PieceType.ROOK);
+        var blackKing = new Piece(PieceColor.BLACK, PieceType.KING);
+        var blackRook = new Piece(PieceColor.BLACK, PieceType.ROOK);
+        setPosition(code, BoardPosition.reconstruct(Map.of(
+                new Square('e', 1), whiteKing, new Square('h', 1), whiteRook,
+                new Square('a', 8), blackKing), PieceColor.WHITE,
+                Set.of(CastlingRight.WHITE_KING_SIDE), null, 0));
+        assertTrue(moveDestinations(code, white, "e1").contains("g1"));
+        setPosition(code, BoardPosition.reconstruct(Map.of(
+                new Square('e', 1), whiteKing, new Square('a', 1), whiteRook,
+                new Square('a', 8), blackKing, new Square('e', 8), blackRook),
+                PieceColor.WHITE, Set.of(), null, 0));
+        assertTrue(moveDestinations(code, white, "a1").isEmpty());
+        assertFalse(moveDestinations(code, white, "e1").contains("e2"));
+        setPosition(code, BoardPosition.reconstruct(Map.of(
+                new Square('e', 1), whiteKing, new Square('h', 8), blackKing,
+                new Square('e', 5), new Piece(PieceColor.WHITE, PieceType.PAWN),
+                new Square('d', 5), new Piece(PieceColor.BLACK, PieceType.PAWN)),
+                PieceColor.WHITE, Set.of(), new Square('d', 6), 0));
+        var before = storedPayload(code);
+        assertTrue(moveDestinations(code, white, "e5").contains("d6"));
+        assertEquals(before, storedPayload(code));
+    }
+
+    private Set<String> moveDestinations(String code, String session, String from) throws Exception {
+        var response = send("GET", "/api/rooms/" + code + "/legal-moves?from=" + from, null, session, null);
+        assertEquals(200, response.statusCode());
+        var destinations = new java.util.HashSet<String>();
+        for (var move : body(response).getAsJsonArray("moves")) {
+            destinations.add(move.getAsJsonObject().get("to").getAsString());
+        }
+        return destinations;
+    }
+
+    private void setPosition(String code, BoardPosition position) {
+        var original = repository.findByCode(code).orElseThrow();
+        var prepared = new Room(original.roomCode(), original.gameId(), original.status(),
+                original.players(), position, original.moveHistory(), original.outcome(),
+                original.pendingDrawOfferFrom(), original.createdAt(), original.finishedAt());
+        assertTrue(repository.replaceIfUnchanged(original, prepared));
+    }
+
+    private String storedPayload(String code) throws Exception {
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + temporaryDirectory.resolve("chess.db"));
+                var statement = connection.prepareStatement("SELECT payload FROM rooms WHERE room_code = ?")) {
+            statement.setString(1, code);
+            try (var result = statement.executeQuery()) {
+                assertTrue(result.next());
+                return result.getString("payload");
+            }
+        }
     }
 
     @Test

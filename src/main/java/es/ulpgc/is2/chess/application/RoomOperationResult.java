@@ -5,6 +5,8 @@ public sealed interface RoomOperationResult permits
         RoomNotFound,
         GameNotFound,
         GameHistory,
+        GameNotFinished,
+        LegalMoves,
         InvalidSession,
         GameNotStarted,
         GameFinished,

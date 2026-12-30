@@ -190,6 +190,7 @@ export class FakeRoomServicePort extends RoomServicePort {
             if (!room) {
                 throw new FakeRoomServiceError("game_not_found", "No se encontró la partida.");
             }
+
             this.#authorize(room, playerSessionId);
             return {
                 gameId: room.gameId,
@@ -208,6 +209,27 @@ export class FakeRoomServicePort extends RoomServicePort {
                     finishedAt: room.finishedAt,
                 },
             };
+        });
+    }
+
+    getLegalMoves(roomCode, playerSessionId, from) {
+        if (this.#storage === null && !Object.hasOwn(this.#responses, "getLegalMoves")) {
+            this.calls.push({ operation: "getLegalMoves", arguments: [roomCode, playerSessionId, from] });
+            throw new FakeRoomServiceError("legal_moves_unsupported", "La demostración no calcula movimientos legales.");
+        }
+        return this.#run("getLegalMoves", [roomCode, playerSessionId, from], () => {
+            this.#authorizedRoom(roomCode, playerSessionId);
+            throw new FakeRoomServiceError("legal_moves_unsupported", "La demostración no calcula movimientos legales.");
+        });
+    }
+
+    getGameHistoryByRoom(roomCode) {
+        return this.#run("getGameHistoryByRoom", [roomCode], () => {
+            const room = this.#requireRoom(this.#rooms(), roomCode);
+            if (room.status !== "FINISHED") {
+                throw new FakeRoomServiceError("game_not_finished", "La partida todavía no ha terminado.");
+            }
+            return this.getGameHistory(room.gameId, room.players[0].playerSessionId);
         });
     }
 

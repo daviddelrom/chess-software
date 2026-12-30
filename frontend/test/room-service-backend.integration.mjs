@@ -41,6 +41,17 @@ const guestState = await httpUseCases.getRoomState(roomCode, joinedRoom.playerSe
 assert.deepEqual(guestState.position, roomState.position);
 assert.equal(guestState.status, "PLAYING");
 
+const legalMoves = await httpUseCases.getLegalMoves(roomCode, sessionId, "e2");
+assert.deepEqual(legalMoves.moves.map((move) => move.to).sort(), ["e3", "e4"]);
+await assert.rejects(
+    () => httpUseCases.getLegalMoves(roomCode, joinedRoom.playerSessionId, "e7"),
+    { status: 409, code: "not_your_turn" },
+);
+await assert.rejects(
+    () => httpUseCases.getGameHistoryByRoom(roomCode),
+    { status: 409, code: "game_not_finished" },
+);
+
 await httpUseCases.heartbeat(roomCode, sessionId);
 await httpUseCases.heartbeat(roomCode, joinedRoom.playerSessionId);
 const presenceState = await httpUseCases.getRoomState(roomCode, sessionId);
@@ -95,5 +106,6 @@ assert.deepEqual(
     await httpUseCases.getGameHistory(createdRoom.gameId, joinedRoom.playerSessionId),
     history,
 );
+assert.deepEqual(await httpUseCases.getGameHistoryByRoom(roomCode), history);
 
-console.log("HTTP adapter, game history and two-player backend flow passed.");
+console.log("HTTP adapter, legal moves, shared history and two-player backend flow passed.");

@@ -18,15 +18,26 @@
     </header>
 
     <main class="page-shell">
-        <section class="intro" aria-labelledby="page-title">
+        <section id="intro" class="intro" aria-labelledby="page-title">
             <p class="eyebrow">AJEDREZ EN LÍNEA</p>
             <h1 id="page-title">Una partida empieza<br>con una buena jugada.</h1>
             <p class="intro-copy">Crea una sala o elige una abierta para jugar con otra persona.</p>
         </section>
 
         <p id="error-message" class="error-message" role="alert" aria-live="assertive" hidden></p>
+        <p id="storage-warning" class="error-message" role="alert" hidden></p>
 
-        <section class="lobby" aria-labelledby="lobby-title">
+        <section id="nickname-panel" class="lobby">
+            <form id="nickname-form">
+                <h2>¿Cómo te llamas?</h2>
+                <p>Elige tu alias antes de entrar al vestíbulo.</p>
+                <label for="player-alias">Tu alias</label>
+                <input id="player-alias" name="alias" type="text" maxlength="32" autocomplete="nickname" required>
+                <button class="button button-primary" type="submit">Continuar</button>
+            </form>
+        </section>
+
+        <section id="lobby" class="lobby" aria-labelledby="lobby-title" hidden>
             <div class="section-heading">
                 <div>
                     <p class="eyebrow">ANTES DE JUGAR</p>
@@ -39,10 +50,7 @@
                 <form id="create-room-form" class="create-card" novalidate>
                     <div class="card-icon" aria-hidden="true">＋</div>
                     <h3>Crea una sala</h3>
-                    <p>Elige un alias para preparar una partida nueva.</p>
-                    <label for="player-alias">Tu alias</label>
-                    <input id="player-alias" name="alias" type="text" maxlength="32"
-                           autocomplete="nickname" placeholder="Por ejemplo, Alex">
+                    <p>Prepara una partida nueva.</p>
                     <button class="button button-primary" type="submit">Crear sala</button>
                 </form>
 
@@ -59,14 +67,30 @@
                     <ul id="room-list" class="room-list" aria-live="polite">
                         <li class="empty-state">Cargando salas…</li>
                     </ul>
+                </section>
+                <section class="rooms-card">
+                    <h3>Entrar con código</h3>
                     <form id="join-room-form" class="join-code-form" novalidate>
-                        <label for="join-room-code">O únete con un código</label>
+                        <label for="join-room-code">Código de sala</label>
                         <div class="join-code-controls">
                             <input id="join-room-code" name="roomCode" type="text" maxlength="6"
                                    autocomplete="off" placeholder="ABC123" aria-label="Código de sala">
                             <button class="button button-secondary" type="submit">Unirse</button>
                         </div>
                     </form>
+                </section>
+                <section class="rooms-card">
+                    <h3>Consultar partidas</h3>
+                    <p class="sidebar-note">Tus salas guardadas en este navegador:</p>
+                    <ul id="saved-rooms" class="room-list"></ul>
+                    <form id="history-code-form" class="join-code-form">
+                        <label for="history-room-code">Consultar partida finalizada por código</label>
+                        <div class="join-code-controls">
+                            <input id="history-room-code" maxlength="6" required placeholder="ABC123">
+                            <button class="button button-secondary" type="submit">Consultar</button>
+                        </div>
+                    </form>
+                    <p class="sidebar-note">Cualquier persona con el código puede consultar el histórico finalizado.</p>
                 </section>
             </div>
         </section>
@@ -78,9 +102,10 @@
                     <h2 id="game-title">Sala <span id="room-code"></span></h2>
                     <p class="seat-label">Juegas con <strong id="player-color"></strong></p>
                 </div>
+                <div class="heading-actions"><button id="return-lobby" class="button button-secondary" type="button">Volver al vestíbulo</button>
                 <button id="refresh-room-state" class="button button-secondary" type="button">
                     Actualizar partida
-                </button>
+                </button></div>
             </div>
 
             <div class="game-grid">
@@ -90,6 +115,14 @@
                         <span id="room-status" class="status-pill">Esperando rival</span>
                     </div>
                     <div id="chessboard" class="chessboard" role="group" aria-label="Tablero de ajedrez"></div>
+                    <div id="promotion-choice" class="promotion-choice" role="group" aria-label="Elige la pieza de promoción" hidden>
+                        <span>Elige la pieza para promocionar:</span>
+                        <button type="button" class="button button-secondary" data-promotion="QUEEN">Dama</button>
+                        <button type="button" class="button button-secondary" data-promotion="ROOK">Torre</button>
+                        <button type="button" class="button button-secondary" data-promotion="BISHOP">Alfil</button>
+                        <button type="button" class="button button-secondary" data-promotion="KNIGHT">Caballo</button>
+                        <button type="button" id="cancel-promotion" class="button button-secondary">Cancelar</button>
+                    </div>
                     <div class="board-bottomline">
                         <span id="turn-hint">Espera a que comience la partida.</span>
                         <span id="move-count">0 movimientos</span>
@@ -128,6 +161,7 @@
                 </aside>
             </div>
 
+        </section>
             <section id="history-panel" class="history-panel" aria-labelledby="history-title" hidden>
                 <div class="section-heading">
                     <div>
@@ -144,8 +178,6 @@
                 <h4>Jugadas</h4>
                 <ol id="history-moves" class="history-moves"></ol>
             </section>
-        </section>
-
         <footer class="page-footer">
             <span>Hecho para disfrutar cada movimiento.</span>
             <span>Sin reloj · Dos personas · Una partida</span>
