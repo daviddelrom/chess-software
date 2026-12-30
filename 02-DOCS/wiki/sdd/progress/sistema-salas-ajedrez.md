@@ -126,3 +126,17 @@ slug: sistema-salas-ajedrez
 - controls: `./mvnw clean verify` pasó con 124 pruebas; `git diff --check` pasó.
 - traceability: AC8, AC12, AC13.
 - commit: `feat: track player presence and resume sessions`.
+
+## T010 — 2026-12-30
+
+- status: complete
+- red: la primera ejecución de `./mvnw -Dtest=SqliteRoomRepositoryTest test` no pudo compilar porque aún no existía `SqliteRoomRepository`; al integrar el codec también se ajustó el acceso a tipos del dominio entre paquetes.
+- green: la prueba focalizada pasó con 9 pruebas usando una base SQLite temporal real.
+- triangulation: se cubren reinicio con sala y partida activas, oferta pendiente y acuerdo aceptado, histórico, piezas y estado especial de la posición, orden de listado, código único, CAS frente a escrituras obsoletas, contenido corrupto y errores al crear el directorio.
+- files: `src/main/java/es/ulpgc/is2/chess/infrastructure/SqliteRoomRepository.java`, `RoomJsonCodec.java`, `RoomRepositoryException.java`; ampliación de `BoardPosition.java` y visibilidad de `CastlingRight.java`; `src/test/java/es/ulpgc/is2/chess/infrastructure/SqliteRoomRepositoryTest.java`.
+- risk: nivel 1 según la tabla del plan.
+- review: revisión manual del límite de persistencia, orden canónico del JSON para CAS, reconstrucción del agregado y propagación explícita de errores. Sin hallazgos pendientes dentro del alcance.
+- controls: `./mvnw -Dtest=SqliteRoomRepositoryTest test` pasó con 9 pruebas; `./mvnw clean verify` pasó con 133 pruebas compilando con `--release 21`; `git diff --check` pasó después de actualizar esta documentación.
+- decision: un agregado completo por fila JSON; una sentencia SQL inserta o reemplaza atómicamente el estado entero. `replaceIfUnchanged` compara el payload previo en SQL para no sobrescribir una actualización concurrente.
+- traceability: AC9, AC10.
+- commit: `feat: persist chess rooms in SQLite`.

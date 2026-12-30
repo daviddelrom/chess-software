@@ -33,7 +33,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T007 | Crear, listar y unir jugadores a salas | Completada |
 | T008 | Registrar jugadas y gestionar ofertas de tablas | Completada |
 | T009 | Registrar presencia y permitir reanudación | Completada |
-| T010 en adelante | Implementar persistencia, API e interfaz | Pendiente |
+| T010 | Persistir salas y partidas en SQLite | Completada |
+| T011–T018 | Implementar API e interfaz y verificar el flujo completo | Pendientes |
 
 ---
 
@@ -899,10 +900,127 @@ latidos cada segundo aún corresponden a tareas posteriores.
 
 ---
 
+## T010 — Persistir salas y partidas en SQLite
+
+### Para qué se hizo
+
+Hasta T009, el puerto `RoomRepository` permitía que los casos de uso leyeran y
+actualizaran salas, pero todavía no había almacenamiento duradero. Si el proceso
+se reiniciaba, las salas, los jugadores, las partidas y su estado se perdían.
+T010 añade el adaptador SQLite que implementa ese puerto y permite recuperar el
+agregado completo después de cerrar y volver a abrir el repositorio.
+
+La persistencia incluye tanto la sala como la partida que contiene: código de sala,
+identificador de juego, estado, jugadores y tokens temporales, marcas de latido,
+posición actual, historial de movimientos y posiciones posteriores a cada
+movimiento, resultado y causa de finalización y oferta de tablas pendiente. De este
+modo, una escritura no guarda el tablero por separado de su histórico o del
+resultado que produjo.
+
+### Puerto y adaptador
+
+[`RoomRepository.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomRepository.java)
+es el puerto de salida definido por la aplicación. La infraestructura lo
+implementa sin cambiar los servicios de sala:
+
+- `saveIfAbsent` crea una sala solo si su código no existe;
+- `findByCode` recupera una sala o informa que no existe mediante `Optional`;
+- `findAll` devuelve las salas en orden estable por código;
+- `replaceIfUnchanged` reemplaza la versión anterior solo si todavía coincide con
+  la almacenada.
+
+[`SqliteRoomRepository.java`](../../../../src/main/java/es/ulpgc/is2/chess/infrastructure/SqliteRoomRepository.java)
+crea la tabla `rooms`, con el código como clave primaria y un campo de contenido
+JSON. Cada agregado completo queda en una única fila. La inserción y la
+actualización de esa fila son operaciones atómicas de SQLite: posición, historial,
+oferta y resultado se escriben como una sola unidad, no como varias escrituras que
+podrían dejar una partida a medias.
+
+El reemplazo usa una actualización condicional equivalente a comparar e
+intercambiar (*compare-and-set* o CAS): la sentencia SQL escribe la versión nueva
+solo cuando el código y el contenido anterior coinciden. Si otra operación ya
+guardó un estado posterior, no se sobrescribe y el método devuelve `false`. La
+comparación se hace sobre el JSON canónico del agregado anterior, no mediante la
+igualdad Java de `Room` o `BoardPosition`; el serializador produce las piezas y los
+derechos de enroque en un orden fijo.
+
+El adaptador normaliza la ruta de base de datos, crea los directorios padre que
+falten e inicializa el esquema. Cada conexión aplica un tiempo de espera de cinco
+segundos para contención de SQLite. Un fallo al crear directorios, ejecutar SQL o
+decodificar datos persistidos se comunica con
+[`RoomRepositoryException.java`](../../../../src/main/java/es/ulpgc/is2/chess/infrastructure/RoomRepositoryException.java);
+no se convierte en una sala inexistente ni en un resultado vacío que oculte el
+problema.
+
+### Formato JSON y reconstrucción del dominio
+
+[`RoomJsonCodec.java`](../../../../src/main/java/es/ulpgc/is2/chess/infrastructure/RoomJsonCodec.java)
+es el límite entre el agregado de dominio y el formato de almacenamiento. Codifica
+los valores de dominio a DTO internos, con nombres de enumeraciones y
+coordenadas de casilla explícitas; no añade dependencias de Gson ni SQLite al
+dominio ni a los casos de uso.
+
+La posición serializa las piezas, el jugador al que le toca, los derechos de
+enroque, la casilla objetivo de captura al paso y el contador de jugadas sin
+captura ni movimiento de peón. Cada registro histórico conserva el movimiento, su
+número de ply y la posición resultante. También se guardan las marcas temporales
+de latido como instantes ISO-8601. Al leer, el codec reconstruye los objetos y
+enumera los datos inválidos como error de persistencia.
+
+Para reconstruir una posición existente desde la capa de infraestructura,
+[`BoardPosition.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/BoardPosition.java)
+expone `reconstruct(...)`. El tipo
+[`CastlingRight.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/CastlingRight.java)
+también es accesible para el codec; esta visibilidad permite representar todos los
+derechos sin filtrar tipos de infraestructura al dominio.
+
+### Pruebas y evidencia
+
+[`SqliteRoomRepositoryTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/infrastructure/SqliteRoomRepositoryTest.java)
+usa una base SQLite temporal real. Sus nueve casos comprueban:
+
+1. sala, jugadores, posición, movimiento, histórico y oferta pendiente tras abrir
+   otra instancia del repositorio;
+2. aceptación de tablas, resultado y causa de acuerdo después de reiniciar;
+3. unicidad del código y orden estable de la lista;
+4. rechazo de una actualización obsoleta sin pisar el estado concurrente;
+5. aceptación de snapshots equivalentes reconstruidos, aunque sean objetos
+   distintos en memoria;
+6. ausencia normal para un código inexistente y persistencia de una sala abierta;
+7. conservación de derechos de enroque, contador y objetivo al paso, también en
+   las posiciones históricas;
+8. error explícito ante un contenido JSON corrupto;
+9. error explícito cuando no se puede crear el directorio de la base.
+
+La primera ejecución encontró que la implementación del adaptador aún no existía;
+al añadirlo aparecieron y se corrigieron incompatibilidades de acceso entre
+paquetes. La ampliación posterior de la prueba también evitó depender de getters
+internos no públicos del modelo: obtiene las piezas con `pieceAt` y reconstruye
+los derechos con los valores del dominio.
+
+La prueba focalizada
+`./mvnw -Dtest=SqliteRoomRepositoryTest test` pasó con 9 pruebas. Después,
+`./mvnw clean verify` compiló con `--release 21` y pasó las 133 pruebas del
+proyecto. `git diff --check` no detectó errores de espacios. Maven mostró avisos
+de compatibilidad del entorno JDK 27 y SQLite JDBC, pero no fallos de compilación
+ni de pruebas.
+
+### Alcance y siguiente paso
+
+T010 deja listo el almacenamiento durable detrás del puerto existente. No arranca
+todavía un servidor HTTP ni configura la aplicación para elegir esta implementación
+en ejecución; la API REST y su integración corresponden a T011. La UI y el flujo
+de dos navegadores también quedan para las tareas posteriores.
+
+**Commit:** `feat: persist chess rooms in SQLite`.
+
+---
+
 ## Qué se documentará en las siguientes tareas
 
 Al completar cada tarea se añadirá aquí su objetivo, los conceptos nuevos, los
 archivos que los implementan, las decisiones relevantes, qué se dejó fuera, la
 prueba roja y verde, la revisión, el comando de verificación y el identificador de
 commit. Así el documento servirá como guía de estudio y como material para preparar
-la defensa, además de ser un historial legible del desarrollo.
+la defensa, además de ser un historial legible del desarrollo. Quedan por
+documentar T011–T018.

@@ -69,6 +69,15 @@ public final class BoardPosition {
         return new BoardPosition(pieces, sideToMove, castlingRights, enPassantTarget, halfmoveClock);
     }
 
+    public static BoardPosition reconstruct(
+            Map<Square, Piece> pieces,
+            PieceColor sideToMove,
+            Set<CastlingRight> castlingRights,
+            Square enPassantTarget,
+            int halfmoveClock) {
+        return new BoardPosition(pieces, sideToMove, castlingRights, enPassantTarget, halfmoveClock);
+    }
+
     public Optional<Piece> pieceAt(Square square) {
         return Optional.ofNullable(pieces.get(Objects.requireNonNull(square, "square")));
     }
