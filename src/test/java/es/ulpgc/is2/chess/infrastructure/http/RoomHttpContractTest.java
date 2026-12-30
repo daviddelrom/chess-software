@@ -1,0 +1,451 @@
+package es.ulpgc.is2.chess.infrastructure.http;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import es.ulpgc.is2.chess.application.RoomService;
+import es.ulpgc.is2.chess.application.SecureRoomIdGenerator;
+import es.ulpgc.is2.chess.domain.ChessRules;
+import es.ulpgc.is2.chess.infrastructure.SqliteRoomRepository;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Path;
+import io.javalin.Javalin;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class RoomHttpContractTest {
+    private static final String ALLOWED_ORIGIN = "http://localhost:8000";
+    private static final String BLOCKED_ORIGIN = "http://example.test";
+
+    @TempDir
+    Path temporaryDirectory;
+
+    private final HttpClient httpClient = HttpClient.newHttpClient();
+    private Javalin server;
+    private String baseUrl;
+
+    @BeforeEach
+    void startServer() {
+        var repository = new SqliteRoomRepository(temporaryDirectory.resolve("chess.db"));
+        var service = new RoomService(repository, new SecureRoomIdGenerator(), new ChessRules());
+        server = RoomHttpApi.create(service).start(0);
+        baseUrl = "http://localhost:" + server.port();
+    }
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) {
+            server.stop();
+        }
+    }
+
+    @Test
+    void createsListsAndJoinsRoomsWithTheExpectedStatuses() throws Exception {
+        var createdResponse = send("POST", "/api/rooms", "{\"alias\":\"White\"}", null, null);
+        assertEquals(201, createdResponse.statusCode());
+        var created = body(createdResponse);
+        var roomCode = created.get("roomCode").getAsString();
+        var hostSession = created.get("playerSessionId").getAsString();
+        assertNotNull(created.get("gameId"));
+        assertNotNull(created.get("assignedSide"));
+
+        var listedBeforeJoin = send("GET", "/api/rooms", null, null, null);
+        assertEquals(200, listedBeforeJoin.statusCode());
+        assertEquals(1, json(listedBeforeJoin).getAsJsonArray().size());
+
+        var waitingState = send(
+                "GET",
+                "/api/rooms/" + roomCode,
+                null,
+                hostSession,
+                null);
+        assertEquals(200, waitingState.statusCode());
+        assertEquals("WAITING", body(waitingState).get("status").getAsString());
+
+        var moveBeforeJoin = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/moves",
+                "{\"from\":\"e2\",\"to\":\"e4\",\"promotion\":null}",
+                hostSession,
+                null);
+        assertEquals(409, moveBeforeJoin.statusCode());
+        assertError(moveBeforeJoin, "game_not_started");
+
+        var joinedResponse = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/join",
+                "{\"alias\":\"Black\"}",
+                null,
+                null);
+        assertEquals(200, joinedResponse.statusCode());
+        var joined = body(joinedResponse);
+        var guestSession = joined.get("playerSessionId").getAsString();
+        var thirdPlayer = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/join",
+                "{\"alias\":\"Third\"}",
+                null,
+                null);
+        assertEquals(409, thirdPlayer.statusCode());
+        assertError(thirdPlayer, "room_full");
+
+        var stateResponse = send("GET", "/api/rooms/" + roomCode, null, hostSession, null);
+        assertEquals(200, stateResponse.statusCode());
+        var state = body(stateResponse);
+        assertEquals("PLAYING", state.get("status").getAsString());
+        assertEquals(0, state.getAsJsonArray("recentMoves").size());
+        assertTrue(state.get("position").isJsonObject());
+        assertTrue(state.get("pendingDrawOfferFrom").isJsonNull());
+        assertTrue(state.get("result").isJsonNull());
+        assertFalse(state.has("playerSessionId"));
+        assertFalse(state.has("players"));
+
+        var listedAfterJoin = send("GET", "/api/rooms", null, null, null);
+        assertEquals(0, json(listedAfterJoin).getAsJsonArray().size());
+        assertFalse(guestSession.isBlank());
+    }
+
+    @Test
+    void rejectsIncompleteMalformedAndInvalidPathRequestsAsBadRequests() throws Exception {
+        var missingAlias = send("POST", "/api/rooms", "{}", null, null);
+        assertEquals(400, missingAlias.statusCode());
+        assertError(missingAlias, "alias_required");
+
+        var malformedJson = send("POST", "/api/rooms", "{\"alias\":}", null, null);
+        assertEquals(400, malformedJson.statusCode());
+        assertEquals("bad_request", body(malformedJson).get("code").getAsString());
+
+        var wrongAliasType = send("POST", "/api/rooms", "{\"alias\":12}", null, null);
+        assertEquals(400, wrongAliasType.statusCode());
+        assertError(wrongAliasType, "bad_request");
+
+        var missingJoinAlias = send(
+                "POST",
+                "/api/rooms/ABC123/join",
+                "{}",
+                null,
+                null);
+        assertEquals(400, missingJoinAlias.statusCode());
+        assertError(missingJoinAlias, "alias_required");
+
+        var malformedCode = send(
+                "POST",
+                "/api/rooms/short/join",
+                "{\"alias\":\"Black\"}",
+                null,
+                null);
+        assertEquals(400, malformedCode.statusCode());
+        assertError(malformedCode, "room_code_invalid");
+
+        var incompleteMove = send(
+                "POST",
+                "/api/rooms/ABC123/moves",
+                "{\"from\":\"e2\"}",
+                "session",
+                null);
+        assertEquals(400, incompleteMove.statusCode());
+        assertError(incompleteMove, "bad_request");
+
+        var missingPromotion = send(
+                "POST",
+                "/api/rooms/ABC123/moves",
+                "{\"from\":\"e2\",\"to\":\"e4\"}",
+                "session",
+                null);
+        assertEquals(400, missingPromotion.statusCode());
+        assertError(missingPromotion, "bad_request");
+
+        var malformedPromotion = send(
+                "POST",
+                "/api/rooms/ABC123/moves",
+                "{\"from\":\"e2\",\"to\":\"e4\",\"promotion\":12}",
+                "session",
+                null);
+        assertEquals(400, malformedPromotion.statusCode());
+        assertError(malformedPromotion, "bad_request");
+
+        var incompleteDrawResponse = send(
+                "POST",
+                "/api/rooms/ABC123/draw-offers/response",
+                "{}",
+                "session",
+                null);
+        assertEquals(400, incompleteDrawResponse.statusCode());
+        assertError(incompleteDrawResponse, "bad_request");
+
+        var unsupportedDrawResponse = send(
+                "POST",
+                "/api/rooms/ABC123/draw-offers/response",
+                "{\"response\":\"MAYBE\"}",
+                "session",
+                null);
+        assertEquals(400, unsupportedDrawResponse.statusCode());
+        assertError(unsupportedDrawResponse, "bad_request");
+    }
+
+    @Test
+    void rejectsUnknownRoomsAndInvalidSessionsWithoutExposingTokens() throws Exception {
+        var missingRoute = send("GET", "/api/no-such-route", null, null, null);
+        assertEquals(404, missingRoute.statusCode());
+        assertError(missingRoute, "route_not_found");
+
+        var missingRoom = send("GET", "/api/rooms/ABC123", null, "unknown-session", null);
+        assertEquals(404, missingRoom.statusCode());
+        assertError(missingRoom, "room_not_found");
+
+        var missingJoin = send(
+                "POST",
+                "/api/rooms/ABC123/join",
+                "{\"alias\":\"Black\"}",
+                null,
+                null);
+        assertEquals(404, missingJoin.statusCode());
+        assertError(missingJoin, "room_not_found");
+
+        var created = createRoom("White");
+        var roomCode = created.get("roomCode").getAsString();
+        var invalidSession = send("GET", "/api/rooms/" + roomCode, null, "not-a-session", null);
+        assertEquals(403, invalidSession.statusCode());
+        assertError(invalidSession, "invalid_session");
+        assertFalse(invalidSession.body().contains("not-a-session"));
+
+        var missingAuthorization = send("GET", "/api/rooms/" + roomCode, null, null, null);
+        assertEquals(403, missingAuthorization.statusCode());
+        assertError(missingAuthorization, "invalid_session");
+    }
+
+    @Test
+    void playsMovesAndLeavesStateUnchangedWhenMoveIsInvalidOrOutOfTurn() throws Exception {
+        var created = createRoom("White");
+        var roomCode = created.get("roomCode").getAsString();
+        var whiteSession = created.get("playerSessionId").getAsString();
+        var joined = joinRoom(roomCode, "Black");
+        var blackSession = joined.get("playerSessionId").getAsString();
+
+        var initial = send("GET", "/api/rooms/" + roomCode, null, whiteSession, null);
+        var initialPosition = body(initial).get("position").toString();
+
+        var illegalMove = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/moves",
+                "{\"from\":\"e2\",\"to\":\"e5\",\"promotion\":null}",
+                whiteSession,
+                null);
+        assertEquals(400, illegalMove.statusCode());
+        assertError(illegalMove, "invalid_move");
+        var afterIllegalMove = send("GET", "/api/rooms/" + roomCode, null, whiteSession, null);
+        assertEquals(initialPosition, body(afterIllegalMove).get("position").toString());
+        assertEquals(0, body(afterIllegalMove).getAsJsonArray("recentMoves").size());
+
+        var outOfTurnMove = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/moves",
+                "{\"from\":\"e7\",\"to\":\"e5\",\"promotion\":null}",
+                blackSession,
+                null);
+        assertEquals(409, outOfTurnMove.statusCode());
+        assertError(outOfTurnMove, "not_your_turn");
+        var afterOutOfTurnMove = send("GET", "/api/rooms/" + roomCode, null, whiteSession, null);
+        assertEquals(initialPosition, body(afterOutOfTurnMove).get("position").toString());
+
+        var legalMove = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/moves",
+                "{\"from\":\"e2\",\"to\":\"e4\",\"promotion\":null}",
+                whiteSession,
+                null);
+        assertEquals(200, legalMove.statusCode());
+        assertEquals(1, body(legalMove).getAsJsonArray("recentMoves").size());
+        assertEquals("BLACK", body(legalMove).get("sideToMove").getAsString());
+    }
+
+    @Test
+    void offersAndRespondsToDrawOffersAndReportsStateConflicts() throws Exception {
+        var created = createRoom("White");
+        var roomCode = created.get("roomCode").getAsString();
+        var whiteSession = created.get("playerSessionId").getAsString();
+        var blackSession = joinRoom(roomCode, "Black").get("playerSessionId").getAsString();
+
+        var responseWithoutOffer = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/draw-offers/response",
+                "{\"response\":\"REJECT\"}",
+                blackSession,
+                null);
+        assertEquals(409, responseWithoutOffer.statusCode());
+        assertError(responseWithoutOffer, "no_pending_draw_offer");
+
+        var unexpectedOfferBody = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/draw-offers",
+                "{}",
+                whiteSession,
+                null);
+        assertEquals(400, unexpectedOfferBody.statusCode());
+        assertError(unexpectedOfferBody, "bad_request");
+
+        var offer = send("POST", "/api/rooms/" + roomCode + "/draw-offers", null, whiteSession, null);
+        assertEquals(200, offer.statusCode());
+        assertEquals("WHITE", body(offer).get("pendingDrawOfferFrom").getAsString());
+
+        var duplicateOffer = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/draw-offers",
+                null,
+                whiteSession,
+                null);
+        assertEquals(409, duplicateOffer.statusCode());
+        assertError(duplicateOffer, "draw_offer_already_pending");
+
+        var ownOfferResponse = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/draw-offers/response",
+                "{\"response\":\"ACCEPT\"}",
+                whiteSession,
+                null);
+        assertEquals(409, ownOfferResponse.statusCode());
+        assertError(ownOfferResponse, "not_draw_offer_recipient");
+
+        var rejection = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/draw-offers/response",
+                "{\"response\":\"REJECT\"}",
+                blackSession,
+                null);
+        assertEquals(200, rejection.statusCode());
+        assertTrue(body(rejection).get("pendingDrawOfferFrom").isJsonNull());
+        assertEquals("PLAYING", body(rejection).get("status").getAsString());
+
+        send("POST", "/api/rooms/" + roomCode + "/draw-offers", null, whiteSession, null);
+        var acceptance = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/draw-offers/response",
+                "{\"response\":\"ACCEPT\"}",
+                blackSession,
+                null);
+        assertEquals(200, acceptance.statusCode());
+        assertEquals("FINISHED", body(acceptance).get("status").getAsString());
+        assertEquals("AGREEMENT", body(acceptance).get("resultCause").getAsString());
+
+        var finishedGameMove = send(
+                "POST",
+                "/api/rooms/" + roomCode + "/moves",
+                "{\"from\":\"e2\",\"to\":\"e4\",\"promotion\":null}",
+                whiteSession,
+                null);
+        assertEquals(409, finishedGameMove.statusCode());
+        assertError(finishedGameMove, "game_finished");
+    }
+
+    @Test
+    void recordsHeartbeatsAndReturnsNotFoundForUnknownRoomOperations() throws Exception {
+        var created = createRoom("White");
+        var roomCode = created.get("roomCode").getAsString();
+        var whiteSession = created.get("playerSessionId").getAsString();
+        var blackSession = joinRoom(roomCode, "Black").get("playerSessionId").getAsString();
+
+        var heartbeat = send("POST", "/api/rooms/" + roomCode + "/heartbeat", null, whiteSession, null);
+        assertEquals(200, heartbeat.statusCode());
+        assertEquals("ONLINE", body(heartbeat).get("opponentPresence").getAsString());
+        var state = send("GET", "/api/rooms/" + roomCode, null, blackSession, null);
+        assertEquals(200, state.statusCode());
+        assertEquals("ONLINE", body(state).get("opponentPresence").getAsString());
+
+        var unknownRoomHeartbeat = send(
+                "POST",
+                "/api/rooms/ZZZ999/heartbeat",
+                null,
+                whiteSession,
+                null);
+        assertEquals(404, unknownRoomHeartbeat.statusCode());
+        assertError(unknownRoomHeartbeat, "room_not_found");
+    }
+
+    @Test
+    void restrictsCorsToTheLocalFrontendOriginIncludingAuthorizationPreflight() throws Exception {
+        var allowedOriginResponse = send("GET", "/api/rooms", null, null, ALLOWED_ORIGIN);
+        assertEquals(ALLOWED_ORIGIN, allowedOriginResponse.headers()
+                .firstValue("Access-Control-Allow-Origin")
+                .orElseThrow());
+
+        var blockedOriginResponse = send("GET", "/api/rooms", null, null, BLOCKED_ORIGIN);
+        assertTrue(blockedOriginResponse.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+
+        var preflight = HttpRequest.newBuilder(URI.create(baseUrl + "/api/rooms"))
+                .header("Origin", ALLOWED_ORIGIN)
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "authorization,content-type")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .build();
+        var preflightResponse = httpClient.send(preflight, HttpResponse.BodyHandlers.ofString());
+        assertEquals(ALLOWED_ORIGIN, preflightResponse.headers()
+                .firstValue("Access-Control-Allow-Origin")
+                .orElseThrow());
+        assertTrue(preflightResponse.headers()
+                .firstValue("Access-Control-Allow-Headers")
+                .orElse("")
+                .toLowerCase()
+                .contains("authorization"));
+    }
+
+    private JsonObject createRoom(String alias) throws Exception {
+        return body(send("POST", "/api/rooms", "{\"alias\":\"" + alias + "\"}", null, null));
+    }
+
+    private JsonObject joinRoom(String roomCode, String alias) throws Exception {
+        return body(send(
+                "POST",
+                "/api/rooms/" + roomCode + "/join",
+                "{\"alias\":\"" + alias + "\"}",
+                null,
+                null));
+    }
+
+    private HttpResponse<String> send(
+            String method,
+            String path,
+            String body,
+            String playerSessionId,
+            String origin) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create(baseUrl + path));
+        if (body == null) {
+            builder.method(method, HttpRequest.BodyPublishers.noBody());
+        } else {
+            builder.header("Content-Type", "application/json")
+                    .method(method, HttpRequest.BodyPublishers.ofString(body));
+        }
+        if (playerSessionId != null) {
+            builder.header("Authorization", "Bearer " + playerSessionId);
+        }
+        if (origin != null) {
+            builder.header("Origin", origin);
+        }
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonObject body(HttpResponse<String> response) {
+        return JsonParser.parseString(response.body()).getAsJsonObject();
+    }
+
+    private JsonElement json(HttpResponse<String> response) {
+        return JsonParser.parseString(response.body());
+    }
+
+    private void assertError(HttpResponse<String> response, String expectedCode) {
+        var error = body(response);
+        assertEquals(expectedCode, error.get("code").getAsString());
+        assertTrue(error.get("message").getAsString().length() > 0);
+        assertFalse(error.has("stackTrace"));
+        assertFalse(error.has("playerSessionId"));
+    }
+}

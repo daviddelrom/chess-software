@@ -140,3 +140,17 @@ slug: sistema-salas-ajedrez
 - decision: un agregado completo por fila JSON; una sentencia SQL inserta o reemplaza atómicamente el estado entero. `replaceIfUnchanged` compara el payload previo en SQL para no sobrescribir una actualización concurrente.
 - traceability: AC9, AC10.
 - commit: `feat: persist chess rooms in SQLite`.
+
+## T011 — 2026-12-30
+
+- status: complete
+- red: la primera ejecución de `./mvnw -Dtest=RoomHttpContractTest test` falló al compilar porque todavía no existía `RoomHttpApi`.
+- green: la prueba focalizada pasó con 7 pruebas de contrato HTTP sobre un servidor Javalin real y una base SQLite temporal.
+- triangulation: se cubren creación/listado/unión, sala llena, estado esperando y en juego, errores JSON, autenticación de sesión, movimiento ilegal sin mutación, turno incorrecto, oferta y respuesta de tablas, resultado por acuerdo, heartbeat, ruta desconocida y CORS/preflight.
+- files: `src/main/java/es/ulpgc/is2/chess/infrastructure/http/RoomHttpApi.java`, `ChessApplication.java`, `application/RoomState.java`; `src/test/java/es/ulpgc/is2/chess/infrastructure/http/RoomHttpContractTest.java`.
+- risk: nivel 1 según la tabla del plan.
+- review: 0 hallazgos: 0 bloqueantes, 0 sugerencias. Revisión manual de los estados HTTP, errores JSON españoles, validación estricta, CORS limitado y ausencia de tokens en el estado/errores.
+- controls: `./mvnw -Dtest=RoomHttpContractTest test` pasó con 7 pruebas; `./mvnw clean verify` pasó con 140 pruebas, sin fallos; `git diff --cached --check` pasó tras actualizar y preparar los cambios de documentación.
+- decision: las sesiones usan `Authorization: Bearer <playerSessionId>`; solo `http://localhost:8000` puede acceder desde navegador. La consulta del histórico se pospone a T015 según indicación del estudiante.
+- traceability: AC2, AC3, AC5, AC8, AC9, AC12, AC13, AC14, AC15.
+- commit: `feat: expose room REST API`.

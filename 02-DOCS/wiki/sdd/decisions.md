@@ -75,3 +75,9 @@ Registro append-only de decisiones que afectan a las especificaciones y planes d
 - T002 debe representar 64 casillas, consultar piezas y producir nuevas posiciones sin mutar las anteriores.
 - Se consideran un array de 64 posiciones y un mapa de casillas ocupadas.
 - Se elige un `Map<Square, Piece>` inmutable: la ausencia de una clave representa una casilla vacía y facilita copiar una posición al aplicar una transición; no se necesita optimizar memoria o acceso para un tablero de 64 casillas.
+
+## 2026-12-30 — Cabecera de sesión y alcance del histórico en T011
+
+- El token temporal se transmite mediante la cabecera estándar `Authorization` con esquema `Bearer`; no se coloca en rutas, parámetros de consulta ni cookies.
+- Aunque el contrato general del plan enumera `GET /api/games/{gameId}/history`, el estudiante indica posponer esa consulta hasta la tarea dedicada T015. T011 expone las operaciones de sala, jugadas, tablas y presencia; T015 añadirá la consulta del histórico.
+- El mensaje del estudiante escribe “T0145”; se interpreta como T015, que es la tarea del plan dedicada al histórico. Si se refería a otro alcance, se aclarará antes de T015.

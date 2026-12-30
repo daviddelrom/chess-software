@@ -34,7 +34,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T008 | Registrar jugadas y gestionar ofertas de tablas | Completada |
 | T009 | Registrar presencia y permitir reanudación | Completada |
 | T010 | Persistir salas y partidas en SQLite | Completada |
-| T011–T018 | Implementar API e interfaz y verificar el flujo completo | Pendientes |
+| T011 | Exponer las operaciones del backend mediante REST | Completada |
+| T012–T018 | Implementar adaptadores e interfaz y verificar el flujo completo | Pendientes |
 
 ---
 
@@ -1016,6 +1017,139 @@ de dos navegadores también quedan para las tareas posteriores.
 
 ---
 
+## T011 — Exponer las operaciones del backend mediante REST
+
+### Para qué se hizo
+
+T007–T010 dejaron los casos de uso listos para crear y unir salas, consultar el
+estado de una partida, registrar jugadas, ofrecer tablas y mantener la presencia.
+T011 añade el adaptador de entrada HTTP que traduce peticiones y respuestas JSON
+al servicio de aplicación. La API usa HTTP local y Javalin; las reglas de ajedrez,
+`RoomService` y el repositorio no dependen de rutas ni tipos de Javalin.
+
+[`ChessApplication.java`](../../../../src/main/java/es/ulpgc/is2/chess/ChessApplication.java)
+ahora compone la aplicación en ejecución: crea el repositorio SQLite en
+`data/chess.db`, lo entrega a `RoomService` junto al generador seguro de
+identificadores y arranca la API en el puerto `8080`. La carpeta `data/` y sus
+archivos de base de datos están ignorados por Git.
+
+### Rutas implementadas
+
+[`RoomHttpApi.java`](../../../../src/main/java/es/ulpgc/is2/chess/infrastructure/http/RoomHttpApi.java)
+conecta las rutas con `RoomService`:
+
+| Método y ruta | Entrada | Respuesta correcta |
+|---|---|---|
+| `POST /api/rooms` | `{ "alias": "..." }` | `201` con código, partida, token temporal y color |
+| `GET /api/rooms` | Sin cuerpo | `200` con la lista JSON de salas esperando |
+| `POST /api/rooms/{roomCode}/join` | `{ "alias": "..." }` | `200` con los datos de la sesión negra |
+| `GET /api/rooms/{roomCode}` | Sesión en `Authorization` | `200` con posición, estado, histórico reciente, oferta y presencia |
+| `POST /api/rooms/{roomCode}/moves` | `{ "from": "e2", "to": "e4", "promotion": null }` + sesión | `200` con el estado resultante |
+| `POST /api/rooms/{roomCode}/draw-offers` | Sin cuerpo + sesión | `200` con la oferta pendiente |
+| `POST /api/rooms/{roomCode}/draw-offers/response` | `{ "response": "ACCEPT" }` o `{ "response": "REJECT" }` + sesión | `200` con el estado actualizado |
+| `POST /api/rooms/{roomCode}/heartbeat` | Sin cuerpo + sesión | `200` con la presencia del rival |
+
+El token se transmite como `Authorization: Bearer <playerSessionId>`. No se
+incluye en la ruta ni en los parámetros de consulta. La respuesta de estado no
+devuelve el token ni la lista interna de jugadores. Solo las respuestas de crear
+y unirse devuelven el token de esa nueva sesión al navegador que lo acaba de
+recibir.
+
+El DTO JSON del estado contiene el estado explícito `WAITING`, `PLAYING` o
+`FINISHED`, la posición completa (piezas por coordenada, turno, derechos de
+enroque, objetivo al paso y contador), la lista `recentMoves`, el resultado y su
+causa, `pendingDrawOfferFrom` y `opponentPresence`. Los valores opcionales se
+representan como `null` para que la forma de respuesta sea estable incluso antes
+de ofrecer tablas o de terminar una partida.
+
+Para no inferir si una sala está esperando a partir de la presencia del oponente,
+[`RoomState.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomState.java)
+ahora expone `RoomStatus` como dato propio del caso de uso. La interfaz de
+aplicación sigue sin depender de HTTP.
+
+### Validación y errores
+
+Las entradas JSON se validan antes de llamar al servicio: el cuerpo debe ser un
+objeto JSON, los campos requeridos deben existir y tener el tipo esperado, las
+coordenadas deben ser casillas del tablero y promoción debe venir como texto o
+`null`. `promotion` se exige aunque no haya promoción; por eso una jugada normal
+envía `"promotion": null`. Las operaciones de oferta y latido no aceptan cuerpo.
+El código de sala de la ruta debe tener seis caracteres alfanuméricos.
+
+Los errores siguen un sobre estable `{ "code": "...", "message": "..." }` y los
+mensajes dirigidos al cliente están en español:
+
+- `400`: JSON o campos incompletos/malformados, alias inválido, código mal
+  formado o jugada ilegal. Una jugada ilegal no altera tablero ni histórico.
+- `403`: token ausente o sesión que no pertenece a la sala.
+- `404`: sala inexistente; las rutas desconocidas también responden con error
+  JSON, sin página de diagnóstico del servidor.
+- `409`: sala llena, partida sin iniciar o finalizada, turno incorrecto, oferta
+  duplicada o respuesta a una oferta inexistente/de otro jugador.
+- `500`: fallo interno con mensaje genérico. El cuerpo no incluye trazas,
+  excepciones, tokens ni rutas del equipo; el log registra únicamente el tipo
+  de excepción.
+
+La distinción entre petición inválida y conflicto de estado sigue el contrato
+aprobado: una jugada ilegal devuelve `400`; por ejemplo, jugar fuera de turno es
+un conflicto de estado y devuelve `409`.
+
+### CORS y frontera de arquitectura
+
+Javalin permite CORS únicamente desde `http://localhost:8000`, el origen local
+documentado para el frontend. La prueba comprueba tanto el origen permitido como
+uno externo, además de la solicitud previa (*preflight*) que anuncia `Authorization`
+y `Content-Type`. No se habilitan cookies ni credenciales de navegador.
+
+El adaptador HTTP transforma JSON en valores de aplicación (`Move`,
+`DrawResponse`) y convierte resultados de `RoomService` a estados HTTP y DTOs.
+No se introdujeron dependencias de Javalin en dominio, SQLite ni servicios. El
+frontend todavía no consume la API: su puerto sustituible y adaptadores
+corresponden a T012, y la conexión visual a T014.
+
+### Pruebas y evidencia
+
+[`RoomHttpContractTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/infrastructure/http/RoomHttpContractTest.java)
+levanta el servidor en un puerto efímero, envía peticiones HTTP reales y utiliza
+una base SQLite temporal. Sus siete pruebas agrupan estos recorridos:
+
+1. crear, listar, consultar una sala esperando, unir al rival, ocultar la sala
+   llena y rechazar un tercer jugador;
+2. validar alias, cuerpo JSON, tipos de campos, códigos de sala, promoción y
+   respuesta a tablas incompletos o malformados;
+3. distinguir ruta desconocida, sala inexistente y sesión inválida sin filtrar
+   el token;
+4. rechazar movimiento ilegal y jugada fuera de turno sin modificar la posición
+   ni el histórico, y aceptar una jugada legal;
+5. rechazar respuesta sin oferta y oferta duplicada, permitir rechazar/aceptar y
+   terminar por acuerdo;
+6. registrar latidos y mantener el contrato de presencia;
+7. limitar CORS y permitir la prepetición con la cabecera de autorización.
+
+La primera ejecución de `./mvnw -Dtest=RoomHttpContractTest test` falló al compilar:
+todavía no existía `RoomHttpApi`. Durante la integración, una prueba detectó que
+la configuración inicial de CORS no coincidía con el origen HTTP del frontend;
+se corrigió configurando explícitamente el esquema `http`. También se cubrió que
+el error genérico de ruta desconocida no reemplace el código JSON más específico
+de «sala inexistente».
+
+La selección focalizada pasó con siete pruebas mediante
+`./mvnw -Dtest=RoomHttpContractTest test`. Después, `./mvnw clean verify` pasó
+con 140 pruebas totales y sin fallos. `git diff --cached --check` pasó después
+de actualizar y preparar la documentación y el código.
+
+### Alcance y siguiente paso
+
+Por indicación del estudiante, la consulta del histórico por identificador de
+partida (`GET /api/games/{gameId}/history`) queda fuera de T011 y se conserva para
+T015, que incorpora ese caso de uso. T011 implementa las rutas de sala, partida
+activa y presencia, pero no la lectura dedicada del histórico. Tampoco conecta la
+interfaz ni inicia el polling periódico; eso corresponde a T012–T014.
+
+**Commit:** `feat: expose room REST API`.
+
+---
+
 ## Qué se documentará en las siguientes tareas
 
 Al completar cada tarea se añadirá aquí su objetivo, los conceptos nuevos, los
@@ -1023,4 +1157,4 @@ archivos que los implementan, las decisiones relevantes, qué se dejó fuera, la
 prueba roja y verde, la revisión, el comando de verificación y el identificador de
 commit. Así el documento servirá como guía de estudio y como material para preparar
 la defensa, además de ser un historial legible del desarrollo. Quedan por
-documentar T011–T018.
+documentar T012–T018.

@@ -6,6 +6,7 @@ import es.ulpgc.is2.chess.domain.MoveRecord;
 import es.ulpgc.is2.chess.domain.PieceColor;
 import es.ulpgc.is2.chess.domain.Room;
 import es.ulpgc.is2.chess.domain.RoomPlayer;
+import es.ulpgc.is2.chess.domain.RoomStatus;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Optional;
 public record RoomState(
         String roomCode,
         String gameId,
+        RoomStatus status,
         BoardPosition position,
         PieceColor sideToMove,
         List<MoveRecord> moveHistory,
@@ -24,6 +26,7 @@ public record RoomState(
     public RoomState {
         Objects.requireNonNull(roomCode, "roomCode");
         Objects.requireNonNull(gameId, "gameId");
+        Objects.requireNonNull(status, "status");
         Objects.requireNonNull(position, "position");
         Objects.requireNonNull(sideToMove, "sideToMove");
         moveHistory = List.copyOf(Objects.requireNonNull(moveHistory, "moveHistory"));
@@ -39,6 +42,7 @@ public record RoomState(
         return new RoomState(
                 room.roomCode(),
                 room.gameId(),
+                room.status(),
                 room.position(),
                 room.position().sideToMove(),
                 room.moveHistory(),
