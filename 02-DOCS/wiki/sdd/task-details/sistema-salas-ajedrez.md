@@ -30,7 +30,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T004 | Detectar jaque y evitar movimientos que expongan al rey | Completada |
 | T005 | Aplicar enroque, captura al paso y promoción | Completada |
 | T006 | Detectar mate, ahogado y tablas automáticas | Completada |
-| T007 en adelante | Construir salas, persistencia, API e interfaz | Pendiente |
+| T007 | Crear, listar y unir jugadores a salas | Completada |
+| T008 en adelante | Implementar jugadas, persistencia, API e interfaz | Pendiente |
 
 ---
 
@@ -552,6 +553,124 @@ pendientes.
 **Commit:** `feat: detect automatic chess game outcomes`.
 
 **Corrección posterior:** `fix: preserve possible knight mates`.
+
+---
+
+## T007 — Crear, listar y unir jugadores a salas
+
+### Para qué se hizo
+
+El dominio ya conoce las reglas del ajedrez, pero todavía no había una partida
+compartida entre dos personas. T007 introduce la sala como contenedor de dos
+plazas, con una sesión temporal por jugador y una operación de aplicación para
+crear, consultar y unirse.
+
+Esta tarea se limita a la identidad básica de la sala y sus participantes.
+Validar turnos y jugadas se hará en T008; presencia y reanudación, en T009; la
+persistencia en SQLite, en T010; y las rutas HTTP, en T011. El repositorio de esta
+tarea es solo un doble de memoria para probar el caso de uso.
+
+### Modelo de sala
+
+[`Room.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/Room.java)
+es un agregado inmutable que conserva código, id de partida, estado y jugadores.
+La lista de jugadores se copia al construirlo. El constructor protege las
+invariantes del modelo:
+
+- toda sala tiene uno o dos jugadores, nunca cero ni más de dos;
+- el anfitrión ocupa blancas;
+- una sala con un jugador está `WAITING`;
+- una sala con dos jugadores está `PLAYING`, y el segundo ocupa negras;
+- dos participantes de la misma sala no pueden compartir el mismo token de sesión.
+
+[`RoomPlayer.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/RoomPlayer.java)
+mantiene alias, token temporal y color asignado. [`RoomStatus.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/RoomStatus.java)
+define los dos estados necesarios para esta etapa. La posición ajedrecística y el
+historial todavía no se incluyen en el agregado; se conectarán al flujo de juego
+en tareas posteriores.
+
+### Caso de uso y resultados
+
+[`RoomService.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomService.java)
+coordina las tres operaciones:
+
+- `createRoom(alias)` recorta el alias, valida su longitud, genera código/id/token,
+  crea una sala `WAITING` con anfitrión blancas y devuelve `RoomCreated`;
+- `listOpenRooms()` publica solo salas `WAITING`, con alias del anfitrión y una
+  plaza libre. Ordena por código para que el resultado sea estable;
+- `joinRoom(roomCode, alias)` normaliza el código, valida alias y sala, asigna
+  negras al invitado y cambia la sala a `PLAYING`.
+
+Los resultados son tipos explícitos, no errores genéricos: `InvalidInput`
+identifica la causa de validación; `RoomNotFound` separa un código válido sin
+coincidencia; `RoomFull` representa una sala que ya ocupó sus dos plazas.
+`RoomCreated` y `RoomJoined` devuelven el código, id de partida, token individual
+y color asignado. La interfaz futura podrá traducir estos resultados a HTTP sin
+que el servicio dependa de Javalin ni de JSON.
+
+El alias temporal se recorta y debe contener de 1 a 32 puntos de código Unicode.
+El límite de 32 fue confirmado antes de implementar T007. Los códigos de sala
+tienen seis caracteres alfanuméricos en mayúsculas; al unirse se aceptan también
+minúsculas y espacios externos, que se normalizan. Un código mal formado produce
+`InvalidInput`; uno bien formado pero inexistente produce `RoomNotFound`.
+
+### Puerto de persistencia y generación de identificadores
+
+[`RoomRepository.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomRepository.java)
+es el puerto de salida. `RoomService` solo conoce ese contrato: puede guardar un
+código si aún no existe, buscar por código, listar salas y reemplazar un agregado
+solo si no cambió desde que se leyó. El último método evita que dos uniones
+concurrentes sobrescriban la plaza de la otra persona. Si la operación pierde la
+carrera, el servicio vuelve a leer la sala y devuelve `RoomFull` si el rival ya
+entró.
+
+[`RoomIdGenerator.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomIdGenerator.java)
+separa la creación de identificadores de la lógica del caso de uso. La
+implementación [`SecureRoomIdGenerator.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/SecureRoomIdGenerator.java)
+usa `SecureRandom` para un código de seis caracteres y UUID aleatorios para id de
+partida y token de sesión. El repositorio impide reutilizar un código ocupado; si
+hay una colisión, el servicio vuelve a generarlo hasta diez veces. Si el generador
+o el repositorio fallan de forma inesperada, el caso de uso no devuelve un
+resultado de éxito ficticio.
+
+La lista pública contiene solo código, alias del anfitrión y plazas disponibles;
+no revela los tokens de sesión. El token identifica la sesión temporal en el
+mismo navegador, no una cuenta ni una identidad verificada.
+
+### Pruebas y evidencia
+
+[`RoomServiceTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/application/RoomServiceTest.java)
+contiene nueve pruebas con un `FakeRoomRepository` sincronizado y un generador de
+ids determinista. Comprueba:
+
+- creación, alias recortado, color blanco y estado inicial;
+- rechazo de alias vacío y de 33 caracteres, y aceptación de 32 puntos de código
+  tanto ASCII como caracteres Unicode suplementarios;
+- lista de salas que excluye las que ya se llenaron;
+- unión como negras, token distinto, normalización del código y transición a
+  `PLAYING`;
+- diferencia entre código mal formado, sala inexistente y sala llena;
+- rechazo de un tercer jugador sin alterar a los dos primeros;
+- colisión de código sin reemplazar la sala existente;
+- conflicto concurrente al ocupar la última plaza, sin sobrescribir al jugador
+  que llegó primero.
+
+La primera ejecución de `./mvnw -Dtest=RoomServiceTest test` falló al compilar
+porque todavía no existían `RoomService`, el agregado de sala, el puerto ni los
+resultados tipados. Después de implementar el modelo y el caso de uso, las nueve
+pruebas focalizadas pasaron. La prueba del límite Unicode confirma que los
+caracteres suplementarios se cuentan como puntos de código, no como dos unidades
+UTF-16. La prueba de carrera también comprueba que el puerto
+permite actualizar solo si el agregado sigue siendo la misma versión leída.
+
+`./mvnw clean verify` pasó con 103 pruebas en total, incluidas las nueve de T007;
+`git diff --check` pasó. La revisión manual confirmó que la lista no expone
+tokens, que no se reemplaza una sala con código repetido y que una unión
+concurrente no puede desalojar al primer invitado. La persistencia real, HTTP y
+autenticación de operaciones posteriores quedan deliberadamente fuera de esta
+tarea.
+
+**Commit:** `feat: create and join chess rooms`.
 
 ---
 

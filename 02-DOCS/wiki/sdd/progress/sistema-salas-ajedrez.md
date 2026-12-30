@@ -87,3 +87,16 @@ slug: sistema-salas-ajedrez
 - controls: `./mvnw clean verify` pasó con 94 pruebas; `git diff --check` pasó.
 - traceability: AC7, AC9.
 - commits: `feat: detect automatic chess game outcomes`; corrección posterior `fix: preserve possible knight mates`.
+
+## T007 — 2026-12-30
+
+- status: complete
+- red: `./mvnw -Dtest=RoomServiceTest test` falló en compilación al no existir todavía el caso de uso, el agregado de sala, el puerto de repositorio ni los resultados.
+- green: `./mvnw -Dtest=RoomServiceTest test` pasó con nueve pruebas.
+- triangulation: crea, lista y une; verifica alias de 1–32 puntos de código Unicode, normalización del código, asignación blanca/negra, error de código inválido/inexistente/sala llena, colisiones y una carrera por la última plaza.
+- files: `src/main/java/es/ulpgc/is2/chess/application/` (`RoomService`, `RoomRepository`, resultados, generador de ids); `domain/Room.java`, `RoomPlayer.java`, `RoomStatus.java`; `src/test/java/es/ulpgc/is2/chess/application/RoomServiceTest.java`.
+- risk: nivel 1 según la tabla del plan; `rsc` no está disponible para el cálculo automatizado.
+- review: el agregado es inmutable; la sustitución del agregado exige que no haya cambiado desde su lectura para no sobrescribir una unión concurrente. La lista pública no expone tokens.
+- controls: `./mvnw clean verify` pasó con 103 pruebas; `git diff --check` pasó.
+- traceability: AC2, AC3, AC12, AC13, AC14.
+- commit: `feat: create and join chess rooms`.
