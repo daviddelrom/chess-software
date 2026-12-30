@@ -154,3 +154,18 @@ slug: sistema-salas-ajedrez
 - decision: las sesiones usan `Authorization: Bearer <playerSessionId>`; solo `http://localhost:8000` puede acceder desde navegador. La consulta del histórico se pospone a T015 según indicación del estudiante.
 - traceability: AC2, AC3, AC5, AC8, AC9, AC12, AC13, AC14, AC15.
 - commit: `feat: expose room REST API`.
+
+## T012 — 2026-12-30
+
+- status: complete
+- red: `node --test frontend/test/room-use-cases.test.mjs` falló al importar `FakeRoomServicePort`, que todavía no existía.
+- green: la suite Node pasó con 5 pruebas para sustitución del puerto, peticiones HTTP, cabecera de sesión, rutas, cuerpos y errores.
+- triangulation: el mismo `RoomUseCases` trabajó con `FakeRoomServicePort` y `HttpRoomServiceAdapter`; se comprobó que el fake no llama `fetch` y que un doble estructural también se puede inyectar.
+- integration: con Javalin real iniciado por `./mvnw exec:java`, `CHESS_API_URL=http://localhost:8080 node frontend/test/room-service-backend.integration.mjs` creó una sala, listó, unió, consultó estado y envió una jugada. Se retiró la base `data/chess.db` recién creada para la prueba.
+- files: `frontend/src/application/RoomServicePort.mjs`, `RoomUseCases.mjs`, `frontend/src/infrastructure/HttpRoomServiceAdapter.mjs`, `frontend/src/testing/FakeRoomServicePort.mjs`; pruebas en `frontend/test/room-use-cases.test.mjs` y `room-service-backend.integration.mjs`.
+- risk: nivel 1 según la tabla del plan.
+- review: la UI no importa `fetch` ni construye rutas; los tokens se envían solo como Authorization; la API Java y el dominio permanecen independientes del frontend.
+- controls: 5 pruebas nativas Node pasaron; integración del adaptador con el backend real pasó; `./mvnw clean verify` pasó con 140 pruebas Java; `git diff --check` pasó después de actualizar la documentación.
+- decision: no añadir framework ni runner de terceros; usar módulos `.mjs` y `node:test`. `getGameHistory` queda en la forma del puerto/adaptador, pero su respuesta funcional se habilita con la ruta de T015.
+- traceability: Constitución §2.8–2.9.
+- commit: `feat: separate frontend service port and adapters`.

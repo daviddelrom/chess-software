@@ -35,7 +35,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T009 | Registrar presencia y permitir reanudación | Completada |
 | T010 | Persistir salas y partidas en SQLite | Completada |
 | T011 | Exponer las operaciones del backend mediante REST | Completada |
-| T012–T018 | Implementar adaptadores e interfaz y verificar el flujo completo | Pendientes |
+| T012 | Separar los casos de uso del frontend de su adaptador de red | Completada |
+| T013–T018 | Construir la interfaz y verificar el flujo completo | Pendientes |
 
 ---
 
@@ -1150,6 +1151,109 @@ interfaz ni inicia el polling periódico; eso corresponde a T012–T014.
 
 ---
 
+## T012 — Separar los casos de uso del frontend de su adaptador de red
+
+### Para qué se hizo
+
+La interfaz del navegador no debe construir peticiones HTTP directamente. Eso
+acoplaría los botones y la presentación a Javalin/REST, dificultaría probar la
+interacción sin servidor y obligaría a modificar la UI si se reemplazara el
+transporte. T012 establece la frontera del frontend: `RoomUseCases` depende de un
+puerto de operaciones, y dos adaptadores distintos implementan ese puerto.
+
+El frontend sigue usando JavaScript nativo, sin framework ni dependencia de
+ejecución. Los archivos `.mjs` son módulos ES, el formato de módulos incluido en
+los navegadores y Node.js. Las pruebas usan el módulo `node:test` integrado en
+Node; no se añadió un paquete de pruebas ni un paso de compilación de frontend.
+
+### Puerto de operaciones y casos de uso
+
+[`RoomServicePort.mjs`](../../../../frontend/src/application/RoomServicePort.mjs)
+describe las operaciones que necesita la interacción de sala: crear/listar/unirse,
+consultar estado, jugar, ofrecer/responder tablas, enviar heartbeat y consultar
+el histórico. Es una clase base mínima que falla explícitamente si se invoca una
+operación que un adaptador no implementa.
+
+[`RoomUseCases.mjs`](../../../../frontend/src/application/RoomUseCases.mjs)
+recibe el puerto en el constructor y reenvía cada acción al colaborador
+correspondiente. Comprueba que se proporcionaron todas las operaciones requeridas,
+pero admite dobles estructurales de JavaScript y no fuerza que la prueba herede de
+una clase concreta. No conoce `fetch`, URL, JSON ni cabeceras; así, la misma
+instancia de casos de uso se puede construir con el fake o el adaptador HTTP.
+
+### Adaptador HTTP
+
+[`HttpRoomServiceAdapter.mjs`](../../../../frontend/src/infrastructure/HttpRoomServiceAdapter.mjs)
+implementa el puerto con `fetch`. Traduce las operaciones a las rutas REST de
+T011, serializa los cuerpos JSON y devuelve los DTO JSON al caso de uso. La URL
+base por defecto es `http://localhost:8080`, pero puede inyectarse para pruebas.
+El token de sesión solo aparece en `Authorization: Bearer ...`; no se concatena a
+la URL ni al cuerpo.
+
+Los errores de red se convierten en `RoomServiceError` con código estable
+`network_error`; las respuestas JSON de error conservan el código, mensaje y
+estado HTTP del servidor. Una respuesta no JSON se informa como `invalid_response`.
+No se devuelve un éxito vacío cuando falla la solicitud.
+
+El adaptador incluye `getGameHistory` como parte del contrato futuro del puerto,
+con la ruta prevista `/api/games/{gameId}/history`. Como se acordó para T011, ese
+endpoint todavía no está implementado: la consulta funcional del histórico se
+añadirá en T015.
+
+### Adaptador falso
+
+[`FakeRoomServicePort.mjs`](../../../../frontend/src/testing/FakeRoomServicePort.mjs)
+es un doble configurable para las pruebas de interacción que se ampliarán con
+T013. Devuelve respuestas preparadas y registra la operación y sus argumentos.
+No importa el adaptador HTTP y no ejecuta `fetch`, así que no requiere servidor ni
+red. Sirve para ejercitar la misma clase `RoomUseCases` en un modo completamente
+aislado.
+
+### Pruebas y evidencia
+
+[`room-use-cases.test.mjs`](../../../../frontend/test/room-use-cases.test.mjs)
+usa el runner nativo `node:test` y un servidor HTTP local temporal para probar el
+adaptador. Sus cinco pruebas comprueban:
+
+1. el mismo contrato de creación de sala a través de `RoomUseCases` con el fake y
+   con el adaptador HTTP;
+2. que el fake no llama a `fetch`;
+3. que el token viaja solo en Authorization y que los errores HTTP se convierten
+   en `RoomServiceError` sin incluir el token;
+4. que el adaptador traduce listar, unirse, consultar estado, movimiento, oferta,
+   respuesta, heartbeat e histórico a los métodos, rutas y cuerpos correctos;
+5. que un doble estructural se puede inyectar y que un puerto incompleto se
+   rechaza al construir los casos de uso.
+
+Además,
+[`room-service-backend.integration.mjs`](../../../../frontend/test/room-service-backend.integration.mjs)
+es una prueba de integración ejecutable cuando el backend está levantado. Compara
+la forma del resultado de creación del fake y el backend real y luego usa el
+adaptador HTTP para listar, unirse, consultar la posición y realizar una jugada.
+La base de datos que usa el servidor es la normal de ejecución (`data/chess.db`),
+ignorada por Git.
+
+Verificación realizada:
+
+- `node --test frontend/test/room-use-cases.test.mjs` pasó con cinco pruebas.
+- Con el backend Javalin iniciado mediante `./mvnw exec:java`,
+  `CHESS_API_URL=http://localhost:8080 node frontend/test/room-service-backend.integration.mjs`
+  pasó creando una sala y completando unión, consulta y movimiento. La base local
+  recién creada para este recorrido se eliminó al terminar.
+- `./mvnw clean verify` pasó con 140 pruebas Java del backend; el código fuente
+  Java compila con `--release 21`.
+- `git diff --check` pasó después de actualizar la documentación.
+
+### Alcance y siguiente paso
+
+T012 no cambia todavía `frontend/index.html` ni presenta componentes visuales.
+T013 construirá la UI y usará el fake para verificarla sin red. T014 conectará la
+misma UI al adaptador HTTP y añadirá la consulta periódica de estado y heartbeat.
+
+**Commit:** `feat: separate frontend service port and adapters`.
+
+---
+
 ## Qué se documentará en las siguientes tareas
 
 Al completar cada tarea se añadirá aquí su objetivo, los conceptos nuevos, los
@@ -1157,4 +1261,4 @@ archivos que los implementan, las decisiones relevantes, qué se dejó fuera, la
 prueba roja y verde, la revisión, el comando de verificación y el identificador de
 commit. Así el documento servirá como guía de estudio y como material para preparar
 la defensa, además de ser un historial legible del desarrollo. Quedan por
-documentar T012–T018.
+documentar T013–T018.
