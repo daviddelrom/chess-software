@@ -4,6 +4,10 @@ import es.ulpgc.is2.chess.domain.BoardPosition;
 import es.ulpgc.is2.chess.domain.GameOutcome;
 import es.ulpgc.is2.chess.domain.MoveRecord;
 import es.ulpgc.is2.chess.domain.PieceColor;
+import es.ulpgc.is2.chess.domain.Room;
+import es.ulpgc.is2.chess.domain.RoomPlayer;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -15,7 +19,8 @@ public record RoomState(
         PieceColor sideToMove,
         List<MoveRecord> moveHistory,
         GameOutcome outcome,
-        Optional<PieceColor> pendingDrawOfferFrom) implements RoomOperationResult {
+        Optional<PieceColor> pendingDrawOfferFrom,
+        Optional<PlayerPresence> opponentPresence) implements RoomOperationResult {
     public RoomState {
         Objects.requireNonNull(roomCode, "roomCode");
         Objects.requireNonNull(gameId, "gameId");
@@ -24,9 +29,13 @@ public record RoomState(
         moveHistory = List.copyOf(Objects.requireNonNull(moveHistory, "moveHistory"));
         Objects.requireNonNull(outcome, "outcome");
         Objects.requireNonNull(pendingDrawOfferFrom, "pendingDrawOfferFrom");
+        Objects.requireNonNull(opponentPresence, "opponentPresence");
     }
 
-    static RoomState from(es.ulpgc.is2.chess.domain.Room room) {
+    static RoomState from(Room room, String playerSessionId, Instant now) {
+        var opponent = room.players().stream()
+                .filter(player -> !player.playerSessionId().equals(playerSessionId))
+                .findFirst();
         return new RoomState(
                 room.roomCode(),
                 room.gameId(),
@@ -34,6 +43,14 @@ public record RoomState(
                 room.position().sideToMove(),
                 room.moveHistory(),
                 room.outcome(),
-                room.pendingDrawOfferFrom());
+                room.pendingDrawOfferFrom(),
+                opponent.map(player -> presenceAt(player, now)));
+    }
+
+    static PlayerPresence presenceAt(RoomPlayer player, Instant now) {
+        var secondsSinceHeartbeat = Duration.between(player.lastHeartbeatAt(), now).getSeconds();
+        return secondsSinceHeartbeat < 10
+                ? PlayerPresence.ONLINE
+                : PlayerPresence.DISCONNECTED;
     }
 }

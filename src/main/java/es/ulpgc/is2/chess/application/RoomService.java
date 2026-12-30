@@ -10,6 +10,7 @@ import es.ulpgc.is2.chess.domain.PieceColor;
 import es.ulpgc.is2.chess.domain.Room;
 import es.ulpgc.is2.chess.domain.RoomPlayer;
 import es.ulpgc.is2.chess.domain.RoomStatus;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -26,18 +27,28 @@ public final class RoomService {
     private final RoomRepository repository;
     private final RoomIdGenerator idGenerator;
     private final ChessRules chessRules;
+    private final Clock clock;
 
     public RoomService(RoomRepository repository, RoomIdGenerator idGenerator) {
-        this(repository, idGenerator, new ChessRules());
+        this(repository, idGenerator, new ChessRules(), Clock.systemUTC());
     }
 
     public RoomService(
             RoomRepository repository,
             RoomIdGenerator idGenerator,
             ChessRules chessRules) {
+        this(repository, idGenerator, chessRules, Clock.systemUTC());
+    }
+
+    public RoomService(
+            RoomRepository repository,
+            RoomIdGenerator idGenerator,
+            ChessRules chessRules,
+            Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
         this.chessRules = Objects.requireNonNull(chessRules, "chessRules");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     public CreateRoomResult createRoom(String alias) {
@@ -56,7 +67,7 @@ public final class RoomService {
             var gameId = requireGeneratedId(idGenerator.nextGameId(), "game ID");
             var sessionId = requireGeneratedId(idGenerator.nextPlayerSessionId(), "player session ID");
             var host = new RoomPlayer(aliasValue, sessionId, PieceColor.WHITE);
-            var room = Room.waiting(roomCode, gameId, host);
+            var room = Room.waiting(roomCode, gameId, host, clock.instant());
             if (repository.saveIfAbsent(room)) {
                 return new RoomCreated(roomCode, gameId, sessionId, PieceColor.WHITE);
             }
@@ -66,8 +77,10 @@ public final class RoomService {
     }
 
     public List<RoomSummary> listOpenRooms() {
+        var now = clock.instant();
         return repository.findAll().stream()
                 .filter(room -> room.status() == RoomStatus.WAITING)
+                .filter(room -> RoomState.presenceAt(room.players().getFirst(), now) == PlayerPresence.ONLINE)
                 .sorted(Comparator.comparing(Room::roomCode))
                 .map(room -> new RoomSummary(
                         room.roomCode(),
@@ -101,7 +114,7 @@ public final class RoomService {
         }
 
         var sessionId = requireGeneratedId(idGenerator.nextPlayerSessionId(), "player session ID");
-        var guest = new RoomPlayer(aliasValue, sessionId, PieceColor.BLACK);
+        var guest = new RoomPlayer(aliasValue, sessionId, PieceColor.BLACK, clock.instant());
         while (true) {
             var joinedRoom = currentRoom.join(guest);
             if (repository.replaceIfUnchanged(currentRoom, joinedRoom)) {
@@ -151,7 +164,7 @@ public final class RoomService {
             var nextOutcome = chessRules.evaluateOutcome(nextPosition, nextHistory);
             var updatedRoom = room.recordMove(move, nextPosition, nextOutcome);
             if (repository.replaceIfUnchanged(room, updatedRoom)) {
-                return RoomState.from(updatedRoom);
+                return RoomState.from(updatedRoom, playerSessionId, clock.instant());
             }
         }
     }
@@ -174,7 +187,7 @@ public final class RoomService {
             }
             var updatedRoom = room.offerDraw(playerSide(room, playerSessionId));
             if (repository.replaceIfUnchanged(room, updatedRoom)) {
-                return RoomState.from(updatedRoom);
+                return RoomState.from(updatedRoom, playerSessionId, clock.instant());
             }
         }
     }
@@ -205,7 +218,34 @@ public final class RoomService {
             }
             var updatedRoom = room.respondToDrawOffer(respondingSide, response);
             if (repository.replaceIfUnchanged(room, updatedRoom)) {
-                return RoomState.from(updatedRoom);
+                return RoomState.from(updatedRoom, playerSessionId, clock.instant());
+            }
+        }
+    }
+
+    public RoomOperationResult getRoomState(String roomCode, String playerSessionId) {
+        var lookup = findRoomForOperation(roomCode, playerSessionId);
+        if (lookup.error().isPresent()) {
+            return lookup.error().orElseThrow();
+        }
+        return RoomState.from(lookup.room().orElseThrow(), playerSessionId, clock.instant());
+    }
+
+    public RoomOperationResult heartbeat(String roomCode, String playerSessionId) {
+        while (true) {
+            var lookup = findRoomForOperation(roomCode, playerSessionId);
+            if (lookup.error().isPresent()) {
+                return lookup.error().orElseThrow();
+            }
+            var room = lookup.room().orElseThrow();
+            var now = clock.instant();
+            var updatedRoom = room.recordHeartbeat(playerSessionId, now);
+            if (repository.replaceIfUnchanged(room, updatedRoom)) {
+                var opponentPresence = updatedRoom.players().stream()
+                        .filter(player -> !player.playerSessionId().equals(playerSessionId))
+                        .findFirst()
+                        .map(player -> RoomState.presenceAt(player, now));
+                return new PresenceUpdated(opponentPresence);
             }
         }
     }

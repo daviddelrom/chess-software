@@ -1,11 +1,12 @@
 package es.ulpgc.is2.chess.application;
 
-import es.ulpgc.is2.chess.domain.Room;
 import es.ulpgc.is2.chess.domain.ChessRules;
 import es.ulpgc.is2.chess.domain.LegalMove;
 import es.ulpgc.is2.chess.domain.Move;
 import es.ulpgc.is2.chess.domain.MoveRecord;
+import es.ulpgc.is2.chess.domain.Room;
 import es.ulpgc.is2.chess.domain.Square;
+import java.time.Clock;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
@@ -14,20 +15,37 @@ import java.util.Optional;
 
 final class RoomServiceFixture {
     final FakeRepository repository = new FakeRepository();
-    final RoomService service = new RoomService(
-            repository,
-            new SequenceRoomIdGenerator(List.of(
-                    "T8ST01", "game-1", "white-session", "black-session")));
+    final RoomService service;
     final RoomCreated created;
-    final RoomJoined joined;
+    final Optional<RoomJoined> joined;
 
     RoomServiceFixture() {
+        this(Clock.systemUTC(), true);
+    }
+
+    RoomServiceFixture(Clock clock) {
+        this(clock, true);
+    }
+
+    RoomServiceFixture(Clock clock, boolean joinRoom) {
+        service = new RoomService(
+                repository,
+                new SequenceRoomIdGenerator(List.of(
+                        "T8ST01", "game-1", "white-session", "black-session")),
+                new ChessRules(),
+                clock);
         created = (RoomCreated) service.createRoom("White");
-        joined = (RoomJoined) service.joinRoom(created.roomCode(), "Black");
+        joined = joinRoom
+                ? Optional.of((RoomJoined) service.joinRoom(created.roomCode(), "Black"))
+                : Optional.empty();
     }
 
     Room storedRoom() {
         return repository.findByCode(created.roomCode()).orElseThrow();
+    }
+
+    int storedRoomCount() {
+        return repository.findAll().size();
     }
 
     void forceNextMoveConflict(Move move) {

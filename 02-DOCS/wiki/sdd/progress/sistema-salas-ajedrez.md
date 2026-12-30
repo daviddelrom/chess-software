@@ -113,3 +113,16 @@ slug: sistema-salas-ajedrez
 - controls: `./mvnw clean verify` pasó con 117 pruebas; `git diff --check` pasó.
 - traceability: AC4, AC5, AC9.
 - commit: `feat: record moves and handle draw offers`.
+
+## T009 — 2026-12-30
+
+- status: complete
+- red: `./mvnw -Dtest=SessionTest test` falló al compilar porque no existían la consulta de estado, el heartbeat, la clasificación de presencia ni la inyección de reloj.
+- green: `./mvnw -Dtest=SessionTest,RoomServiceTest,MoveServiceTest,DrawOfferTest test` pasó con 30 pruebas: siete de sesión, nueve de salas, seis de movimientos y ocho de ofertas.
+- triangulation: reloj controlado comprueba ONLINE antes de 10 s y DISCONNECTED en el límite; diez heartbeats a intervalo de un segundo; reanudación del mismo token tras 60 s; integridad de partida al latir; sala WAITING sin rival; ocultar/restaurar anfitrión en la lista pública; sala/sesión inexistente.
+- files: `RoomPlayer.java`, `Room.java`, `RoomService.java`, `RoomState.java`, `RoomOperationResult.java`, `PlayerPresence.java`, `PresenceUpdated.java`; `SessionTest.java` y `RoomServiceFixture.java`.
+- risk: nivel 1 según la tabla del plan; `rsc` no está disponible para el cálculo automatizado.
+- review: desconexión solo es informativa; no elimina sala, token ni partida. El `Clock` se inyecta para evitar esperas en pruebas. La actualización del latido usa la comparación de agregado existente para no sobrescribir cambios concurrentes.
+- controls: `./mvnw clean verify` pasó con 124 pruebas; `git diff --check` pasó.
+- traceability: AC8, AC12, AC13.
+- commit: `feat: track player presence and resume sessions`.

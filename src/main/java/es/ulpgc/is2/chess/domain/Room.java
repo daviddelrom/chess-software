@@ -1,5 +1,6 @@
 package es.ulpgc.is2.chess.domain;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -53,7 +54,16 @@ public record Room(
     }
 
     public static Room waiting(String roomCode, String gameId, RoomPlayer host) {
+        return waiting(roomCode, gameId, host, Instant.EPOCH);
+    }
+
+    public static Room waiting(
+            String roomCode,
+            String gameId,
+            RoomPlayer host,
+            Instant heartbeatAt) {
         Objects.requireNonNull(host, "host");
+        Objects.requireNonNull(heartbeatAt, "heartbeatAt");
         if (host.side() != PieceColor.WHITE) {
             throw new IllegalArgumentException("The room host must play white");
         }
@@ -61,7 +71,7 @@ public record Room(
                 roomCode,
                 gameId,
                 RoomStatus.WAITING,
-                List.of(host),
+                List.of(host.recordHeartbeat(heartbeatAt)),
                 BoardPosition.initial(),
                 List.of(),
                 GameOutcome.active(),
@@ -85,6 +95,28 @@ public record Room(
                 List.of(),
                 GameOutcome.active(),
                 Optional.empty());
+    }
+
+    public Room recordHeartbeat(String playerSessionId, Instant heartbeatAt) {
+        Objects.requireNonNull(playerSessionId, "playerSessionId");
+        Objects.requireNonNull(heartbeatAt, "heartbeatAt");
+        var updatedPlayers = new ArrayList<>(players);
+        for (int index = 0; index < updatedPlayers.size(); index++) {
+            var player = updatedPlayers.get(index);
+            if (player.playerSessionId().equals(playerSessionId)) {
+                updatedPlayers.set(index, player.recordHeartbeat(heartbeatAt));
+                return new Room(
+                        roomCode,
+                        gameId,
+                        status,
+                        updatedPlayers,
+                        position,
+                        moveHistory,
+                        outcome,
+                        pendingDrawOfferFrom);
+            }
+        }
+        throw new IllegalArgumentException("Player session does not belong to this room");
     }
 
     public Room recordMove(Move move, BoardPosition resultingPosition, GameOutcome resultingOutcome) {

@@ -32,7 +32,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T006 | Detectar mate, ahogado y tablas automáticas | Completada |
 | T007 | Crear, listar y unir jugadores a salas | Completada |
 | T008 | Registrar jugadas y gestionar ofertas de tablas | Completada |
-| T009 en adelante | Implementar presencia, persistencia, API e interfaz | Pendiente |
+| T009 | Registrar presencia y permitir reanudación | Completada |
+| T010 en adelante | Implementar persistencia, API e interfaz | Pendiente |
 
 ---
 
@@ -797,6 +798,104 @@ ofertas tienen el ciclo de vida especificado. SQLite y el contrato HTTP aún no
 están implementados; corresponden a T010 y T011.
 
 **Commit:** `feat: record moves and handle draw offers`.
+
+---
+
+## T009 — Registrar presencia y permitir reanudación
+
+### Para qué se hizo
+
+El jugador puede cerrar la pestaña o perder conexión sin que la partida deba
+terminar. T009 registra cuándo se recibió el último latido (*heartbeat*) de cada
+sesión, muestra si el rival sigue conectado y permite volver a cargar el estado
+con el token temporal ya asignado. No se elimina la sala, no se invalida el token
+y no se adjudica una derrota por desconexión.
+
+### Último latido por jugador
+
+[`RoomPlayer.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/RoomPlayer.java)
+guarda `lastHeartbeatAt`, un `Instant` que representa el instante del último
+latido confirmado. La sala inicializa el anfitrión al crearla y al unirse el
+rival se registra su hora inicial; por eso una sesión nueva comienza conectada,
+sin esperar su primer latido periódico.
+
+[`Room.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/Room.java)
+añade `recordHeartbeat(sessionId, instant)`. Devuelve un agregado nuevo con la
+marca temporal del jugador actualizado; posición, historial, resultado y oferta
+pendiente permanecen iguales. Si el token no pertenece a la sala, el modelo
+rechaza esa actualización.
+
+### Reloj controlable y regla de 10 segundos
+
+[`RoomService.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomService.java)
+recibe un `Clock`. En producción, el constructor habitual usa UTC del sistema; las
+pruebas pueden inyectar un reloj controlado sin pausas ni esperas reales.
+
+[`RoomState.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomState.java)
+expone `opponentPresence` como `Optional<PlayerPresence>`:
+
+- si la sala espera al rival, no existe presencia de oponente y el valor está
+  vacío;
+- con dos jugadores, el rival está `ONLINE` mientras hayan transcurrido menos de
+  10 segundos desde su último latido;
+- al llegar exactamente a los 10 segundos o superarlos, aparece como
+  `DISCONNECTED`.
+
+El estado `DISCONNECTED` es informativo. No cambia `RoomStatus`, `GameOutcome`,
+posición, historial ni oferta pendiente.
+
+### Consultar y reanudar con la sesión existente
+
+`getRoomState(roomCode, playerSessionId)` comprueba que la sala exista y que el
+token pertenezca a uno de sus participantes. Si las comprobaciones pasan,
+devuelve la posición, turno, historial, resultado, oferta y presencia actual del
+rival. El token previo sirve para recuperar la misma partida después de una
+ausencia larga; la consulta no crea otro jugador ni reinicia el tablero.
+
+`heartbeat(roomCode, playerSessionId)` valida la misma asociación sala-sesión y
+actualiza solo el último latido de quien hizo la petición. El adaptador HTTP y el
+frontend que enviarán esas peticiones periódicas se implementan en tareas
+posteriores; el intervalo acordado para ellas es un segundo.
+
+Si una marca de latido se intenta guardar simultáneamente con otra modificación
+del juego, el puerto compara la versión anterior del agregado. Ante conflicto, el
+servicio vuelve a leerlo y aplica la actualización sobre la versión más reciente;
+no pisa una jugada, una oferta ni el estado de otro jugador.
+
+### Salas abiertas y anfitrión ausente
+
+La lista pública sigue mostrando solo salas `WAITING`. A partir de T009 también
+oculta las salas cuyo anfitrión lleva 10 segundos o más sin latir; la sala y la
+partida se conservan para que el anfitrión pueda regresar. Un latido válido
+reciente vuelve a hacerla visible. Las salas `PLAYING` no se eliminan por la
+desconexión de ninguno de sus participantes.
+
+### Pruebas y evidencia
+
+[`SessionTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/application/SessionTest.java)
+contiene siete pruebas con un reloj mutable. Comprueba:
+
+- presencia activa antes del umbral y desconectada exactamente a los 10 segundos;
+- diez latidos espaciados un segundo que mantienen al jugador en línea;
+- que un latido recupera la presencia sin alterar posición, historial o resultado;
+- que una sesión existente recupera el estado después de 60 segundos, mantiene el
+  mismo código/partida y puede volver a enviar latidos;
+- presencia de rival vacía mientras la sala está esperando;
+- anfitrión ausente oculto de la lista pública, pero con su sala conservada y
+  restaurada a la lista tras un latido;
+- errores por sala y token inexistentes.
+
+La primera ejecución de `./mvnw -Dtest=SessionTest test` falló al compilar porque
+todavía no existían `getRoomState`, `heartbeat`, `PlayerPresence` ni el constructor
+con reloj inyectable. Después de implementarlos, la selección focalizada pasó:
+7 pruebas de T009 más 23 de salas, movimientos y ofertas relacionadas.
+
+`./mvnw clean verify` pasó con 124 pruebas. `git diff --check` pasó. La revisión
+manual confirmó que el umbral es inclusivo, la desconexión no finaliza ni borra
+una partida y que el token no se rota al reanudar. SQLite, HTTP y el envío real de
+latidos cada segundo aún corresponden a tareas posteriores.
+
+**Commit:** `feat: track player presence and resume sessions`.
 
 ---
 

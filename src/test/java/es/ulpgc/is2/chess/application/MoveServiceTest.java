@@ -41,7 +41,7 @@ class MoveServiceTest {
 
         var result = fixture.service.playMove(
                 fixture.created.roomCode(),
-                fixture.joined.playerSessionId(),
+                fixture.joined.orElseThrow().playerSessionId(),
                 move("e7", "e5"));
 
         assertInstanceOf(NotYourTurn.class, result);

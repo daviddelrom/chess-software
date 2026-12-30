@@ -10,5 +10,6 @@ public sealed interface RoomOperationResult permits
         InvalidMove,
         DrawOfferAlreadyPending,
         NoPendingDrawOffer,
-        NotDrawOfferRecipient {
+        NotDrawOfferRecipient,
+        PresenceUpdated {
 }

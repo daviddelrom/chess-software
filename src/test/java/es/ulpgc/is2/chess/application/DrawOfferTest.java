@@ -35,7 +35,7 @@ class DrawOfferTest {
                 DrawOfferAlreadyPending.class,
                 fixture.service.offerDraw(
                         fixture.created.roomCode(),
-                        fixture.joined.playerSessionId()));
+                        fixture.joined.orElseThrow().playerSessionId()));
     }
 
     @Test
@@ -58,7 +58,7 @@ class DrawOfferTest {
 
         var result = fixture.service.respondToDrawOffer(
                 fixture.created.roomCode(),
-                fixture.joined.playerSessionId(),
+                fixture.joined.orElseThrow().playerSessionId(),
                 DrawResponse.ACCEPT);
 
         var state = assertInstanceOf(RoomState.class, result);
@@ -75,7 +75,7 @@ class DrawOfferTest {
 
         var result = fixture.service.respondToDrawOffer(
                 fixture.created.roomCode(),
-                fixture.joined.playerSessionId(),
+                fixture.joined.orElseThrow().playerSessionId(),
                 DrawResponse.REJECT);
 
         var state = assertInstanceOf(RoomState.class, result);
@@ -113,7 +113,7 @@ class DrawOfferTest {
                 NoPendingDrawOffer.class,
                 fixture.service.respondToDrawOffer(
                         fixture.created.roomCode(),
-                        fixture.joined.playerSessionId(),
+                        fixture.joined.orElseThrow().playerSessionId(),
                         DrawResponse.REJECT));
         assertInstanceOf(
                 RoomNotFound.class,
@@ -129,14 +129,14 @@ class DrawOfferTest {
         fixture.service.offerDraw(fixture.created.roomCode(), fixture.created.playerSessionId());
         fixture.service.respondToDrawOffer(
                 fixture.created.roomCode(),
-                fixture.joined.playerSessionId(),
+                fixture.joined.orElseThrow().playerSessionId(),
                 DrawResponse.ACCEPT);
 
         assertInstanceOf(
                 GameFinished.class,
                 fixture.service.offerDraw(
                         fixture.created.roomCode(),
-                        fixture.joined.playerSessionId()));
+                        fixture.joined.orElseThrow().playerSessionId()));
         assertInstanceOf(
                 GameFinished.class,
                 fixture.service.respondToDrawOffer(
