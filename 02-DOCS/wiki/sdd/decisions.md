@@ -69,3 +69,9 @@ Registro append-only de decisiones que afectan a las especificaciones y planes d
 - La revisión final detecta que `mvnw.cmd` interpola la ruta del proyecto en una cadena de PowerShell; un apóstrofo en el directorio raíz puede impedir su ejecución.
 - Se consideró modificar el script oficial generado o conservarlo sin personalizaciones. El estudiante indicó expresamente que se haga el commit de T001 obviando este caso.
 - Se conserva el wrapper oficial 3.4.0. La ruta actual del proyecto no contiene apóstrofos; `mvnw.cmd` no pudo probarse en Windows en este entorno.
+
+## 2026-12-30 — Representación del tablero
+
+- T002 debe representar 64 casillas, consultar piezas y producir nuevas posiciones sin mutar las anteriores.
+- Se consideran un array de 64 posiciones y un mapa de casillas ocupadas.
+- Se elige un `Map<Square, Piece>` inmutable: la ausencia de una clave representa una casilla vacía y facilita copiar una posición al aplicar una transición; no se necesita optimizar memoria o acceso para un tablero de 64 casillas.

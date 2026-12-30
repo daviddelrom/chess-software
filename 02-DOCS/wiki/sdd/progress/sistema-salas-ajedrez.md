@@ -20,4 +20,18 @@ slug: sistema-salas-ajedrez
 - controls: wrapper `only-script`, `mvnw.cmd`, `.gitignore` y exclusión de binarios verificados; auditoría de seguridad no ejecutada porque T001 no añade manejo de entradas ni datos.
 - traceability: AC1, AC17.
 - environment: el host solo dispone de JDK 27; la compilación objetivo Java 21 pasó, pero no se ejecutó sobre un runtime JDK 21. `mvnw.cmd` no pudo ejecutarse en Windows.
-- commit: T001 y la documentación del proyecto se incluyen en el commit inicial; los archivos de automatización local del harness quedan fuera.
+- commit: `b8f2c8e` (`feat: bootstrap chess project`); no incluye automatización local del harness ni trailers de coautoría.
+
+## T002 — 2026-12-30
+
+- status: complete
+- red: `./mvnw -Dtest=BoardPositionTest test` falló con cuatro aserciones sobre posición inicial, transición, casilla vacía y límites de coordenadas.
+- green: la prueba focalizada pasó con cinco tests después de implementar el modelo inicial.
+- triangulation: la revisión pidió comprobar una segunda jugada; el test encadena una jugada negra y verifica que el turno vuelva a blancas. Una mutación que siempre devolvía `BLACK` hizo fallar el test, y el código restaurado pasa.
+- risk: RSC tier 1.
+- review: ronda 1 encontró un hueco de cobertura de alternancia; se corrigió. Ronda 2: APPROVE.
+- controls: `./mvnw clean verify` pasó con siete tests en total; `git diff --check` pasó.
+- decision: tablero representado como `Map<Square, Piece>` inmutable; `Square` usa columnas `a`–`h` y filas `1`–`8`.
+- traceability: AC4.
+- commit: `feat: model chess board position`; sin trailers de coautoría.
+- files: `src/main/java/es/ulpgc/is2/chess/domain/`, `src/test/java/es/ulpgc/is2/chess/domain/BoardPositionTest.java`.
