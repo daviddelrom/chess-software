@@ -100,3 +100,16 @@ slug: sistema-salas-ajedrez
 - controls: `./mvnw clean verify` pasó con 103 pruebas; `git diff --check` pasó.
 - traceability: AC2, AC3, AC12, AC13, AC14.
 - commit: `feat: create and join chess rooms`.
+
+## T008 — 2026-12-30
+
+- status: complete
+- red: `./mvnw -Dtest=MoveServiceTest,DrawOfferTest test` falló al compilar: no existían las operaciones de jugada/oferta, el estado de sala ni el resultado de tablas por acuerdo.
+- green: `./mvnw -Dtest=RoomServiceTest,MoveServiceTest,DrawOfferTest test` pasó con 23 pruebas.
+- triangulation: 6 pruebas de movimiento y 8 de oferta cubren legalidad/turno, no mutación ante rechazo, mate, actualización concurrente, aceptar/rechazar, destinatario, oferta persistente tras mover el oferente y limpieza al mover el destinatario.
+- files: `Room.java`, `RoomStatus.java`, `DrawResponse.java`, `GameOutcomeCause.java`; `RoomService.java`, `RoomState.java`, `RoomOperationResult.java` y resultados de error; `MoveServiceTest.java`, `DrawOfferTest.java`, `RoomServiceFixture.java`.
+- risk: nivel 1 según la tabla del plan; `rsc` no está disponible para el cálculo automatizado.
+- review: el estado de tablero, historial, resultado y oferta se sustituye como agregado; el servicio reintenta tras conflicto CAS y revalida el turno. No se incluyen tokens en `RoomState`.
+- controls: `./mvnw clean verify` pasó con 117 pruebas; `git diff --check` pasó.
+- traceability: AC4, AC5, AC9.
+- commit: `feat: record moves and handle draw offers`.

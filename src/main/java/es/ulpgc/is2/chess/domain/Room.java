@@ -1,18 +1,28 @@
 package es.ulpgc.is2.chess.domain;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 public record Room(
         String roomCode,
         String gameId,
         RoomStatus status,
-        List<RoomPlayer> players) {
+        List<RoomPlayer> players,
+        BoardPosition position,
+        List<MoveRecord> moveHistory,
+        GameOutcome outcome,
+        Optional<PieceColor> pendingDrawOfferFrom) {
     public Room {
         requireText(roomCode, "roomCode");
         requireText(gameId, "gameId");
         Objects.requireNonNull(status, "status");
         players = List.copyOf(Objects.requireNonNull(players, "players"));
+        Objects.requireNonNull(position, "position");
+        moveHistory = List.copyOf(Objects.requireNonNull(moveHistory, "moveHistory"));
+        Objects.requireNonNull(outcome, "outcome");
+        Objects.requireNonNull(pendingDrawOfferFrom, "pendingDrawOfferFrom");
         if (players.size() < 1 || players.size() > 2) {
             throw new IllegalArgumentException("A room must contain one or two players");
         }
@@ -23,9 +33,19 @@ public record Room(
             throw new IllegalArgumentException("A room with one player must be waiting");
         }
         if (players.size() == 2
-                && (status != RoomStatus.PLAYING
+                && ((status != RoomStatus.PLAYING && status != RoomStatus.FINISHED)
                         || players.get(1).side() != PieceColor.BLACK)) {
-            throw new IllegalArgumentException("A room with two players must be playing");
+            throw new IllegalArgumentException("A room with two players must be playing or finished");
+        }
+        if ((status == RoomStatus.FINISHED) != (outcome.status() == GameStatus.FINISHED)) {
+            throw new IllegalArgumentException("Room and game outcome status must match");
+        }
+        if (status != RoomStatus.PLAYING && pendingDrawOfferFrom.isPresent()) {
+            throw new IllegalArgumentException("Only a playing room can have a draw offer");
+        }
+        if (pendingDrawOfferFrom.isPresent()
+                && players.stream().noneMatch(player -> player.side() == pendingDrawOfferFrom.orElseThrow())) {
+            throw new IllegalArgumentException("Draw offer must belong to a room player");
         }
         if (players.stream().map(RoomPlayer::playerSessionId).distinct().count() != players.size()) {
             throw new IllegalArgumentException("Room player sessions must be unique");
@@ -37,7 +57,15 @@ public record Room(
         if (host.side() != PieceColor.WHITE) {
             throw new IllegalArgumentException("The room host must play white");
         }
-        return new Room(roomCode, gameId, RoomStatus.WAITING, List.of(host));
+        return new Room(
+                roomCode,
+                gameId,
+                RoomStatus.WAITING,
+                List.of(host),
+                BoardPosition.initial(),
+                List.of(),
+                GameOutcome.active(),
+                Optional.empty());
     }
 
     public Room join(RoomPlayer guest) {
@@ -48,7 +76,92 @@ public record Room(
         if (guest.side() != PieceColor.BLACK) {
             throw new IllegalArgumentException("The guest must play black");
         }
-        return new Room(roomCode, gameId, RoomStatus.PLAYING, List.of(players.getFirst(), guest));
+        return new Room(
+                roomCode,
+                gameId,
+                RoomStatus.PLAYING,
+                List.of(players.getFirst(), guest),
+                BoardPosition.initial(),
+                List.of(),
+                GameOutcome.active(),
+                Optional.empty());
+    }
+
+    public Room recordMove(Move move, BoardPosition resultingPosition, GameOutcome resultingOutcome) {
+        Objects.requireNonNull(move, "move");
+        Objects.requireNonNull(resultingPosition, "resultingPosition");
+        Objects.requireNonNull(resultingOutcome, "resultingOutcome");
+        if (status != RoomStatus.PLAYING || outcome.status() != GameStatus.ACTIVE) {
+            throw new IllegalStateException("Moves can only be recorded in an active game");
+        }
+        if (resultingPosition.sideToMove() != position.sideToMove().opposite()) {
+            throw new IllegalArgumentException("A move must change the side to move");
+        }
+
+        var updatedHistory = new ArrayList<>(moveHistory);
+        updatedHistory.add(new MoveRecord(updatedHistory.size() + 1, move, resultingPosition));
+        var updatedStatus = resultingOutcome.status() == GameStatus.FINISHED
+                ? RoomStatus.FINISHED
+                : RoomStatus.PLAYING;
+        var updatedOffer = pendingDrawOfferFrom
+                .filter(offeringSide -> offeringSide == position.sideToMove());
+        return new Room(
+                roomCode,
+                gameId,
+                updatedStatus,
+                players,
+                resultingPosition,
+                updatedHistory,
+                resultingOutcome,
+                updatedStatus == RoomStatus.PLAYING ? updatedOffer : Optional.empty());
+    }
+
+    public Room offerDraw(PieceColor offeringSide) {
+        Objects.requireNonNull(offeringSide, "offeringSide");
+        if (status != RoomStatus.PLAYING || outcome.status() != GameStatus.ACTIVE) {
+            throw new IllegalStateException("Draws can only be offered in an active game");
+        }
+        if (pendingDrawOfferFrom.isPresent()) {
+            throw new IllegalStateException("A draw offer is already pending");
+        }
+        if (players.stream().noneMatch(player -> player.side() == offeringSide)) {
+            throw new IllegalArgumentException("Only a room player can offer a draw");
+        }
+        return new Room(
+                roomCode,
+                gameId,
+                status,
+                players,
+                position,
+                moveHistory,
+                outcome,
+                Optional.of(offeringSide));
+    }
+
+    public Room respondToDrawOffer(PieceColor respondingSide, DrawResponse response) {
+        Objects.requireNonNull(respondingSide, "respondingSide");
+        Objects.requireNonNull(response, "response");
+        var offeringSide = pendingDrawOfferFrom.orElseThrow(
+                () -> new IllegalStateException("No draw offer is pending"));
+        if (respondingSide == offeringSide) {
+            throw new IllegalArgumentException("The offering player cannot respond to their own offer");
+        }
+        if (players.stream().noneMatch(player -> player.side() == respondingSide)) {
+            throw new IllegalArgumentException("Only a room player can respond to a draw offer");
+        }
+        var accepted = response == DrawResponse.ACCEPT;
+        var updatedOutcome = accepted
+                ? GameOutcome.finished(GameResult.DRAW, GameOutcomeCause.AGREEMENT)
+                : outcome;
+        return new Room(
+                roomCode,
+                gameId,
+                accepted ? RoomStatus.FINISHED : RoomStatus.PLAYING,
+                players,
+                position,
+                moveHistory,
+                updatedOutcome,
+                Optional.empty());
     }
 
     private static void requireText(String value, String name) {

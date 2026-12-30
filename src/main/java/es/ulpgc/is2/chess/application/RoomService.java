@@ -1,9 +1,16 @@
 package es.ulpgc.is2.chess.application;
 
+import es.ulpgc.is2.chess.domain.ChessRules;
+import es.ulpgc.is2.chess.domain.DrawResponse;
+import es.ulpgc.is2.chess.domain.IllegalMove;
+import es.ulpgc.is2.chess.domain.LegalMove;
+import es.ulpgc.is2.chess.domain.Move;
+import es.ulpgc.is2.chess.domain.MoveRecord;
 import es.ulpgc.is2.chess.domain.PieceColor;
 import es.ulpgc.is2.chess.domain.Room;
 import es.ulpgc.is2.chess.domain.RoomPlayer;
 import es.ulpgc.is2.chess.domain.RoomStatus;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -18,10 +25,19 @@ public final class RoomService {
 
     private final RoomRepository repository;
     private final RoomIdGenerator idGenerator;
+    private final ChessRules chessRules;
 
     public RoomService(RoomRepository repository, RoomIdGenerator idGenerator) {
+        this(repository, idGenerator, new ChessRules());
+    }
+
+    public RoomService(
+            RoomRepository repository,
+            RoomIdGenerator idGenerator,
+            ChessRules chessRules) {
         this.repository = Objects.requireNonNull(repository, "repository");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
+        this.chessRules = Objects.requireNonNull(chessRules, "chessRules");
     }
 
     public CreateRoomResult createRoom(String alias) {
@@ -103,6 +119,141 @@ public final class RoomService {
             if (currentRoom.status() != RoomStatus.WAITING) {
                 return new RoomFull(code);
             }
+        }
+    }
+
+    public RoomOperationResult playMove(String roomCode, String playerSessionId, Move move) {
+        Objects.requireNonNull(move, "move");
+        while (true) {
+            var lookup = findRoomForOperation(roomCode, playerSessionId);
+            if (lookup.error().isPresent()) {
+                return lookup.error().orElseThrow();
+            }
+            var room = lookup.room().orElseThrow();
+            if (room.status() == RoomStatus.WAITING) {
+                return new GameNotStarted();
+            }
+            if (room.status() == RoomStatus.FINISHED) {
+                return new GameFinished();
+            }
+
+            var playerSide = playerSide(room, playerSessionId);
+            if (playerSide != room.position().sideToMove()) {
+                return new NotYourTurn();
+            }
+            var validation = chessRules.evaluateMove(room.position(), move);
+            if (validation instanceof IllegalMove illegalMove) {
+                return new InvalidMove(illegalMove.reason());
+            }
+            var nextPosition = ((LegalMove) validation).position();
+            var nextHistory = new ArrayList<>(room.moveHistory());
+            nextHistory.add(new MoveRecord(nextHistory.size() + 1, move, nextPosition));
+            var nextOutcome = chessRules.evaluateOutcome(nextPosition, nextHistory);
+            var updatedRoom = room.recordMove(move, nextPosition, nextOutcome);
+            if (repository.replaceIfUnchanged(room, updatedRoom)) {
+                return RoomState.from(updatedRoom);
+            }
+        }
+    }
+
+    public RoomOperationResult offerDraw(String roomCode, String playerSessionId) {
+        while (true) {
+            var lookup = findRoomForOperation(roomCode, playerSessionId);
+            if (lookup.error().isPresent()) {
+                return lookup.error().orElseThrow();
+            }
+            var room = lookup.room().orElseThrow();
+            if (room.status() == RoomStatus.WAITING) {
+                return new GameNotStarted();
+            }
+            if (room.status() == RoomStatus.FINISHED) {
+                return new GameFinished();
+            }
+            if (room.pendingDrawOfferFrom().isPresent()) {
+                return new DrawOfferAlreadyPending();
+            }
+            var updatedRoom = room.offerDraw(playerSide(room, playerSessionId));
+            if (repository.replaceIfUnchanged(room, updatedRoom)) {
+                return RoomState.from(updatedRoom);
+            }
+        }
+    }
+
+    public RoomOperationResult respondToDrawOffer(
+            String roomCode,
+            String playerSessionId,
+            DrawResponse response) {
+        Objects.requireNonNull(response, "response");
+        while (true) {
+            var lookup = findRoomForOperation(roomCode, playerSessionId);
+            if (lookup.error().isPresent()) {
+                return lookup.error().orElseThrow();
+            }
+            var room = lookup.room().orElseThrow();
+            if (room.status() == RoomStatus.WAITING) {
+                return new GameNotStarted();
+            }
+            if (room.status() == RoomStatus.FINISHED) {
+                return new GameFinished();
+            }
+            if (room.pendingDrawOfferFrom().isEmpty()) {
+                return new NoPendingDrawOffer();
+            }
+            var respondingSide = playerSide(room, playerSessionId);
+            if (room.pendingDrawOfferFrom().orElseThrow() == respondingSide) {
+                return new NotDrawOfferRecipient();
+            }
+            var updatedRoom = room.respondToDrawOffer(respondingSide, response);
+            if (repository.replaceIfUnchanged(room, updatedRoom)) {
+                return RoomState.from(updatedRoom);
+            }
+        }
+    }
+
+    private RoomLookup findRoomForOperation(String roomCode, String playerSessionId) {
+        var normalizedCode = normalizeRoomCode(roomCode);
+        if (normalizedCode.isEmpty()) {
+            return RoomLookup.failed(new RoomNotFound(roomCode == null ? "" : roomCode));
+        }
+        if (playerSessionId == null || playerSessionId.isBlank()) {
+            return RoomLookup.failed(new InvalidSession());
+        }
+        var code = normalizedCode.orElseThrow();
+        var room = repository.findByCode(code);
+        if (room.isEmpty()) {
+            return RoomLookup.failed(new RoomNotFound(code));
+        }
+        var foundRoom = room.orElseThrow();
+        if (foundRoom.players().stream()
+                .noneMatch(player -> player.playerSessionId().equals(playerSessionId))) {
+            return RoomLookup.failed(new InvalidSession());
+        }
+        return RoomLookup.found(foundRoom);
+    }
+
+    private PieceColor playerSide(Room room, String playerSessionId) {
+        return room.players().stream()
+                .filter(player -> player.playerSessionId().equals(playerSessionId))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Validated player session disappeared"))
+                .side();
+    }
+
+    private record RoomLookup(Optional<Room> room, Optional<RoomOperationResult> error) {
+        private RoomLookup {
+            Objects.requireNonNull(room, "room");
+            Objects.requireNonNull(error, "error");
+            if (room.isPresent() == error.isPresent()) {
+                throw new IllegalArgumentException("Room lookup must contain exactly one result");
+            }
+        }
+
+        private static RoomLookup found(Room room) {
+            return new RoomLookup(Optional.of(room), Optional.empty());
+        }
+
+        private static RoomLookup failed(RoomOperationResult error) {
+            return new RoomLookup(Optional.empty(), Optional.of(error));
         }
     }
 

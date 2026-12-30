@@ -31,7 +31,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T005 | Aplicar enroque, captura al paso y promoción | Completada |
 | T006 | Detectar mate, ahogado y tablas automáticas | Completada |
 | T007 | Crear, listar y unir jugadores a salas | Completada |
-| T008 en adelante | Implementar jugadas, persistencia, API e interfaz | Pendiente |
+| T008 | Registrar jugadas y gestionar ofertas de tablas | Completada |
+| T009 en adelante | Implementar presencia, persistencia, API e interfaz | Pendiente |
 
 ---
 
@@ -585,9 +586,9 @@ invariantes del modelo:
 
 [`RoomPlayer.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/RoomPlayer.java)
 mantiene alias, token temporal y color asignado. [`RoomStatus.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/RoomStatus.java)
-define los dos estados necesarios para esta etapa. La posición ajedrecística y el
-historial todavía no se incluyen en el agregado; se conectarán al flujo de juego
-en tareas posteriores.
+define los estados de sala. Al cerrar T007, las salas ocupadas estaban en
+`PLAYING`; T008 amplía el modelo con `FINISHED` y añade posición, historial,
+resultado y oferta pendiente al agregado.
 
 ### Caso de uso y resultados
 
@@ -671,6 +672,131 @@ autenticación de operaciones posteriores quedan deliberadamente fuera de esta
 tarea.
 
 **Commit:** `feat: create and join chess rooms`.
+
+---
+
+## T008 — Registrar jugadas y gestionar ofertas de tablas
+
+### Para qué se hizo
+
+T007 permitía que dos jugadores ocuparan la misma sala, pero todavía no podían
+avanzar una partida compartida ni acordar tablas. T008 conecta la sala con el
+motor de reglas del dominio y añade las acciones de jugar, ofrecer tablas y
+aceptar o rechazar una oferta.
+
+Esta tarea deja la persistencia real, HTTP, latidos y reanudación para tareas
+posteriores. El cambio actual prepara el agregado y su puerto para que T010 pueda
+guardar de forma transaccional el estado completo.
+
+### Estado de partida e instantánea pública
+
+[`Room.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/Room.java)
+ahora contiene posición, lista ordenada de [`MoveRecord`](../../../../src/main/java/es/ulpgc/is2/chess/domain/MoveRecord.java),
+[`GameOutcome`](../../../../src/main/java/es/ulpgc/is2/chess/domain/GameOutcome.java)
+y una oferta pendiente identificada por el color que la realizó. Estos datos se
+reemplazan juntos como un único agregado inmutable. La sala puede estar `WAITING`,
+`PLAYING` o `FINISHED`; el estado de la partida no puede contradecir el estado de
+la sala. Una sala finalizada no mantiene ofertas abiertas.
+
+[`RoomState.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomState.java)
+es la proyección que reciben los casos de uso: incluye posición, turno, historial,
+resultado y color que ofreció tablas. No incluye alias ni tokens de sesión; el
+token se usa para autorizar la acción, no se devuelve como parte del estado.
+
+### Jugadas legales
+
+`RoomService.playMove(roomCode, playerSessionId, move)` busca la sala y verifica
+que exista, que el token pertenezca a uno de sus dos jugadores, que la partida
+haya comenzado y no haya terminado, y que ese jugador tenga el turno. Después
+reutiliza `ChessRules.evaluateMove`, sin duplicar la legalidad en el caso de uso.
+
+Una jugada ilegal devuelve `InvalidMove` con el motivo estable del dominio. Un
+movimiento fuera de turno devuelve `NotYourTurn`; sesión no reconocida,
+partida todavía no iniciada, sala inexistente y partida finalizada tienen
+resultados distintos. Ninguno de esos rechazos altera la posición ni el
+historial.
+
+Tras una jugada legal, el servicio agrega un `MoveRecord` con el ply siguiente,
+la jugada y la posición resultante. Pasa el historial actualizado a
+`ChessRules.evaluateOutcome`; así se detectan en el mismo flujo mate, ahogado,
+posición muerta, quinta repetición y regla de 75 movimientos. Si el resultado
+termina la partida, el estado de sala pasa a `FINISHED` y una oferta pendiente se
+limpia.
+
+### Sustitución atómica del agregado
+
+El puerto [`RoomRepository`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomRepository.java)
+ya ofrecía `replaceIfUnchanged(previous, updated)`. T008 lo usa para guardar en
+una única sustitución la posición, el registro de la jugada, el resultado y el
+estado de la oferta. Si otra acción ganó la carrera y cambió la sala, el servicio
+vuelve a leerla y reevalúa turno y legalidad; no pisa la versión más nueva con
+una respuesta calculada sobre datos viejos.
+
+Esto garantiza consistencia del agregado a través del puerto, pero no afirma que
+ya exista persistencia SQLite. La implementación real de la transacción y su
+prueba de reinicio pertenecen a T010.
+
+### Oferta y respuesta de tablas
+
+[`DrawResponse.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/DrawResponse.java)
+define `ACCEPT` y `REJECT`. `offerDraw` registra el color del jugador que ofrece,
+solo durante una partida activa. No se permite una segunda oferta mientras haya
+una pendiente.
+
+`respondToDrawOffer` solo acepta la respuesta del rival: el propio oferente no
+puede aceptar ni rechazar su oferta. Aceptar crea un resultado de tablas con causa
+`AGREEMENT`, pasa la sala a `FINISHED` y limpia la oferta. Rechazar limpia la
+oferta pero conserva la partida activa y la posición.
+
+Si el oferente realiza una jugada legal mientras la oferta está pendiente, esta
+permanece para que el rival pueda responder. Si el destinatario hace una jugada
+legal, la oferta se considera rechazada y desaparece. Una jugada ilegal no la
+borra. Una partida terminada no acepta movimientos ni nuevas respuestas/ofertas.
+
+### Resultados explícitos
+
+[`RoomOperationResult.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomOperationResult.java)
+agrupa los resultados de las operaciones de juego. Los casos de error se
+representan con tipos dedicados: `InvalidSession`, `GameNotStarted`,
+`GameFinished`, `NotYourTurn`, `InvalidMove`, `DrawOfferAlreadyPending`,
+`NoPendingDrawOffer` y `NotDrawOfferRecipient`. Esto deja a T011 convertir cada
+resultado en el código HTTP documentado, sin introducir transporte en el servicio.
+
+### Pruebas y evidencia
+
+[`MoveServiceTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/application/MoveServiceTest.java)
+contiene seis pruebas y [`DrawOfferTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/application/DrawOfferTest.java)
+contiene ocho. En conjunto verifican:
+
+- jugada legal que cambia posición, turno e historial en el mismo agregado;
+- turno equivocado y jugada ilegal sin mutación;
+- sala inexistente y token inválido;
+- mate del loco (*Fool's Mate*) como resultado final, y rechazo de una
+  jugada posterior;
+- conflicto de actualización concurrente: el servicio vuelve a leer y no
+  sobrescribe la jugada ya registrada;
+- oferta visible por color, prevención de oferta duplicada y prohibición de que
+  el propio oferente responda;
+- aceptación por el rival como tablas por acuerdo, y rechazo que conserva el
+  juego activo;
+- oferta que sobrevive a la jugada del oferente y se limpia cuando mueve el
+  destinatario;
+- rechazo cuando no hay oferta y errores para sala/sesión inexistentes;
+- prohibición de ofrecer o responder cuando la partida ya terminó.
+
+La primera ejecución de `./mvnw -Dtest=MoveServiceTest,DrawOfferTest test` falló
+al compilar porque aún no existían las operaciones de jugada/oferta, el resultado
+`RoomState` ni la causa `AGREEMENT`. Después de la implementación,
+`./mvnw -Dtest=RoomServiceTest,MoveServiceTest,DrawOfferTest test` pasó con 23
+pruebas: nueve de T007, seis de movimientos y ocho de ofertas.
+
+`./mvnw clean verify` pasó con 117 pruebas. `git diff --check` pasó. La revisión
+manual confirmó que el estado de resultado, posición, historial y oferta se
+transporta como agregado único, que el servicio no devuelve tokens y que las
+ofertas tienen el ciclo de vida especificado. SQLite y el contrato HTTP aún no
+están implementados; corresponden a T010 y T011.
+
+**Commit:** `feat: record moves and handle draw offers`.
 
 ---
 
