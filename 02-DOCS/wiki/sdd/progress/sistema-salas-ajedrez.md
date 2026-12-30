@@ -48,3 +48,16 @@ slug: sistema-salas-ajedrez
 - controls: `./mvnw clean verify` pasó con 35 tests (28 de T003, cinco de T002 y dos de bootstrap); `git diff --check` pasó.
 - traceability: AC4, AC5.
 - commit: `feat: validate basic chess piece movement`; identificador en el historial Git.
+
+## T004 — 2026-12-30
+
+- status: complete
+- red: `./mvnw -Dtest=KingSafetyTest test` no pudo compilar antes de implementar `isInCheck` y `MOVE_LEAVES_KING_IN_CHECK`, que eran los contratos pendientes.
+- green: después de implementarlos, la suite focalizada pasó con 14 pruebas.
+- triangulation: cubre ataques de las seis clases de piezas, casillas de ataque de peón, blancas/negras, respuestas legales al jaque, rey expuesto, pieza clavada y ataque de pieza clavada.
+- files: `src/main/java/es/ulpgc/is2/chess/domain/ChessRules.java`, `IllegalMoveReason.java`; `src/test/java/es/ulpgc/is2/chess/domain/KingSafetyTest.java`.
+- risk: nivel 1 según la tabla del plan; `rsc` no está disponible para el cálculo automatizado.
+- review: revisión manual del dominio; se añadieron pruebas de ataques hechos por piezas clavadas y seguridad del rey de ambos colores. Sin hallazgos pendientes.
+- controls: `./mvnw clean verify` pasó con 49 pruebas; `git diff --check` pasó.
+- traceability: AC5, AC7.
+- commit: `feat: prevent moves that leave king in check`; identificador en el historial Git.

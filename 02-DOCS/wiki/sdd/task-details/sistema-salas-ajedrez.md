@@ -27,7 +27,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T001 | Preparar el proyecto, su compilación y las dos aplicaciones vacías | Completada |
 | T002 | Representar las piezas, las casillas y una posición de ajedrez | Completada |
 | T003 | Validar cómo se mueve cada tipo de pieza | Completada |
-| T004 en adelante | Añadir seguridad del rey, reglas especiales, salas, persistencia, API e interfaz | Pendiente |
+| T004 | Detectar jaque y evitar movimientos que expongan al rey | Completada |
+| T005 en adelante | Añadir reglas especiales, finales, salas, persistencia, API e interfaz | Pendiente |
 
 ---
 
@@ -41,7 +42,7 @@ separación entre el servidor Java y la web estática.
 
 ### Qué se añadió
 
-- [`pom.xml`](../../../pom.xml) configura un único proyecto Maven y fija Java 21.
+- [`pom.xml`](../../../../pom.xml) configura un único proyecto Maven y fija Java 21.
 - Las dependencias fijadas son Javalin 6.7.0 para HTTP, Gson 2.13.2 para JSON,
   SQLite JDBC 3.50.3.0 para persistencia y JUnit Jupiter 5.13.4 para pruebas.
 - Maven Compiler Plugin 3.13.0 compila con `--release 21`, activa `-Xlint:all` y
@@ -50,16 +51,16 @@ separación entre el servidor Java y la web estática.
   Maven 3.9.11. Por eso se puede usar `./mvnw` en Linux/macOS o `mvnw.cmd` en
   Windows sin instalar Maven globalmente. El modo `only-script` necesita un JDK
   con `javac` en el primer uso y no añade un archivo JAR al repositorio.
-- [`ChessApplication.java`](../../../src/main/java/es/ulpgc/is2/chess/ChessApplication.java)
+- [`ChessApplication.java`](../../../../src/main/java/es/ulpgc/is2/chess/ChessApplication.java)
   es el punto de entrada mínimo de la API. Inicia Javalin en el puerto 8080; todavía
   no registra rutas de ajedrez.
-- [`frontend/index.html`](../../../frontend/index.html) es una página española
+- [`frontend/index.html`](../../../../frontend/index.html) es una página española
   mínima. Aún no muestra tablero ni permite jugar.
-- [`ProjectBootstrapTest.java`](../../../src/test/java/es/ulpgc/is2/chess/ProjectBootstrapTest.java)
+- [`ProjectBootstrapTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/ProjectBootstrapTest.java)
   comprueba que la clase compilada del backend y el HTML del frontend existen.
-- [`.gitignore`](../../../.gitignore) evita añadir al repositorio compilaciones,
+- [`.gitignore`](../../../../.gitignore) evita añadir al repositorio compilaciones,
   archivos del IDE, bases SQLite locales, archivos de entorno y otros binarios.
-  [`.gitattributes`](../../../.gitattributes) conserva los finales de línea de
+  [`.gitattributes`](../../../../.gitattributes) conserva los finales de línea de
   Windows en el script `mvnw.cmd`.
 - La calibración SDD registra JUnit y los comandos `./mvnw test` y
   `./mvnw verify` en [config.yaml](../config.yaml). Las convenciones escogidas
@@ -105,19 +106,19 @@ cuando una pieza se mueve.
 
 ### Conceptos del modelo
 
-- [`Square.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/Square.java)
+- [`Square.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/Square.java)
   representa una casilla mediante columna (`a`–`h`) y fila (`1`–`8`). Su constructor
   rechaza coordenadas fuera del tablero.
-- [`PieceColor.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/PieceColor.java)
+- [`PieceColor.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/PieceColor.java)
   distingue blancas y negras y puede devolver el color contrario.
-- [`PieceType.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/PieceType.java)
+- [`PieceType.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/PieceType.java)
   enumera rey, dama, torre, alfil, caballo y peón.
-- [`Piece.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/Piece.java)
+- [`Piece.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/Piece.java)
   combina color y tipo de pieza. Es un `record`, un tipo pequeño de datos con valores
   inmutables.
-- [`Move.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/Move.java)
+- [`Move.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/Move.java)
   indica una casilla de origen y una de destino.
-- [`BoardPosition.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/BoardPosition.java)
+- [`BoardPosition.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/BoardPosition.java)
   guarda las piezas y el color al que le toca jugar.
 
 ### Cómo se representa el tablero
@@ -138,7 +139,7 @@ T003; por ello, el método no debe usarse como sustituto del validador de ajedre
 
 ### Cómo se comprobó
 
-[`BoardPositionTest.java`](../../../src/test/java/es/ulpgc/is2/chess/domain/BoardPositionTest.java)
+[`BoardPositionTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/domain/BoardPositionTest.java)
 comprueba la disposición inicial, las 64 casillas, el turno, la inmutabilidad,
 una transición de cada color, el rechazo de un origen vacío y los límites de las
 coordenadas.
@@ -166,7 +167,7 @@ se puede aplicar o por qué se rechaza.
 
 ### Contrato del validador
 
-[`ChessRules.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/ChessRules.java)
+[`ChessRules.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/ChessRules.java)
 expone:
 
 ```text
@@ -175,11 +176,11 @@ evaluateMove(position, move) -> MoveValidation
 
 `MoveValidation` es un resultado cerrado con dos posibilidades:
 
-- [`LegalMove.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/LegalMove.java)
+- [`LegalMove.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/LegalMove.java)
   contiene la nueva posición, ya con la pieza desplazada y el turno cambiado.
-- [`IllegalMove.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/IllegalMove.java)
+- [`IllegalMove.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/IllegalMove.java)
   contiene una causa estable de rechazo, definida en
-  [`IllegalMoveReason.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/IllegalMoveReason.java).
+  [`IllegalMoveReason.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/IllegalMoveReason.java).
 
 Las causas actuales distinguen origen vacío, turno incorrecto, destino ocupado por
 una pieza propia, camino bloqueado, movimiento no permitido y necesidad de una
@@ -205,8 +206,8 @@ una posición nueva, así que no cambia el tablero original.
 
 ### Qué queda expresamente para otras tareas
 
-- T004 comprobará jaque y que el rey no quede expuesto. Por eso este validador aún
-  no filtra movimientos que dejen al rey en jaque.
+- T004 añade jaque y evita movimientos que dejen expuesto al rey. Esta sección
+  describe el alcance original de T003, que se amplió en la tarea siguiente.
 - T005 implementará enroque, captura al paso y promoción. Un peón que llega a la
   última fila devuelve `SPECIAL_MOVE_REQUIRED`; no se deja en el tablero como peón.
 - T006 añadirá mate, ahogado y tablas automáticas.
@@ -216,7 +217,7 @@ básico de cada pieza esté probado.
 
 ### Pruebas y evidencia
 
-[`ChessRulesTest.java`](../../../src/test/java/es/ulpgc/is2/chess/domain/ChessRulesTest.java)
+[`ChessRulesTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/domain/ChessRulesTest.java)
 contiene 28 pruebas con posiciones reales o preparadas a partir de ellas. Comprueban:
 
 - movimiento válido e inválido de cada tipo de pieza;
@@ -256,6 +257,74 @@ proceso, no como una validación ejecutada.
 
 T003 queda completada en un commit exclusivo: `feat: validate basic chess piece
 movement`. El identificador se consulta en el historial Git.
+
+---
+
+## T004 — Detectar jaque y proteger al rey
+
+### Para qué se hizo
+
+T003 verificaba la forma de mover cada pieza, pero aún permitía una jugada que
+dejara al rey bajo ataque. También podía permitir que el rey caminara a una casilla
+controlada por una pieza rival. T004 añade la regla de seguridad que hace falta
+para aceptar solo las respuestas que resuelven el jaque y para evitar exponer al
+rey con cualquier jugada.
+
+### Detección de jaque
+
+[`ChessRules.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/ChessRules.java)
+expone `isInCheck(position, kingColor)`. Busca el rey del color indicado y verifica
+si alguna pieza del color contrario ataca su casilla. La comprobación de ataques
+es independiente de la legalidad del movimiento de esa pieza:
+
+- Los peones atacan una casilla diagonal hacia delante, aunque esté vacía. Esto
+  difiere de su avance, que es recto.
+- El caballo usa el salto en forma de «L» y el rey ataca las casillas adyacentes.
+- Torre, alfil y dama respetan sus líneas de ataque y no atraviesan piezas
+  intermedias.
+- Una pieza clavada a su propio rey sigue controlando sus casillas para el rey
+  rival. Por ello, el algoritmo evalúa geometría y bloqueos sin preguntar si esa
+  pieza podría moverse dejando a su propio rey en jaque.
+
+### Cómo se validan las respuestas
+
+`evaluateMove()` conserva las comprobaciones de T003 y calcula una posición nueva
+de forma inmutable. Después comprueba el rey del jugador que mueve. Si sigue en
+jaque, devuelve `IllegalMove(MOVE_LEAVES_KING_IN_CHECK)` en vez de aceptar la
+posición candidata. La posición recibida no se modifica.
+
+El mismo filtro permite las respuestas correctas de manera uniforme: capturar la
+pieza que da jaque, interponer una pieza en la línea de ataque o mover el rey a
+una casilla segura. También rechaza mover una pieza clavada si con ello descubre
+un ataque contra el rey, y rechaza que el rey entre en una casilla atacada.
+La regla también se aplica al rey negro, no solo al blanco.
+
+### Límites de alcance
+
+T004 no añade enroque, captura al paso ni promoción; esas reglas pertenecen a T005.
+Tampoco determina mate, ahogado o tablas: T006 usará esta detección y la búsqueda
+de jugadas legales para resolver los finales.
+
+### Pruebas y evidencia
+
+[`KingSafetyTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/domain/KingSafetyTest.java)
+contiene 14 pruebas. Cubren posición inicial, jaque por torre, alfil, dama,
+caballo, peón y rey, ataques de peones en diagonal frente a casillas rectas,
+detección para ambos colores, captura/bloqueo/escape como respuestas válidas,
+movimiento que no responde al jaque, movimiento del rey a una casilla atacada,
+pieza clavada y ataques de una pieza clavada. También verifica que rechazar una
+jugada no cambie el tablero original.
+
+Primero, las nuevas pruebas no compilaron porque faltaban `isInCheck()` y la causa
+de rechazo de seguridad del rey. Tras añadir el contrato y el comportamiento,
+`./mvnw -Dtest=KingSafetyTest test` pasó las 14 pruebas.
+
+`./mvnw clean verify` pasó con 49 pruebas en total: 14 de T004, 28 de T003, cinco
+de T002 y dos de bootstrap. `git diff --check` pasó. La tabla del plan asigna
+nivel de riesgo 1 a T004; el ejecutable `rsc` no está disponible para recalcularlo
+automáticamente. La revisión manual del dominio no dejó hallazgos pendientes.
+
+**Commit:** `feat: prevent moves that leave king in check`.
 
 ---
 

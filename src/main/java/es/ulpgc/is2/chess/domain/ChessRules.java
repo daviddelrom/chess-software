@@ -34,7 +34,77 @@ public final class ChessRules {
             return new IllegalMove(movementFailure.orElseThrow());
         }
 
-        return new LegalMove(position.movePiece(move));
+        var resultingPosition = position.movePiece(move);
+        if (isInCheck(resultingPosition, piece.color())) {
+            return new IllegalMove(IllegalMoveReason.MOVE_LEAVES_KING_IN_CHECK);
+        }
+
+        return new LegalMove(resultingPosition);
+    }
+
+    public boolean isInCheck(BoardPosition position, PieceColor kingColor) {
+        Objects.requireNonNull(position, "position");
+        Objects.requireNonNull(kingColor, "kingColor");
+
+        var kingSquare = findKing(position, kingColor);
+        return isSquareAttacked(position, kingSquare, kingColor.opposite());
+    }
+
+    private Square findKing(BoardPosition position, PieceColor kingColor) {
+        for (char file = 'a'; file <= 'h'; file++) {
+            for (int rank = 1; rank <= 8; rank++) {
+                var square = new Square(file, rank);
+                var piece = position.pieceAt(square);
+                if (piece.isPresent()
+                        && piece.orElseThrow().color() == kingColor
+                        && piece.orElseThrow().type() == PieceType.KING) {
+                    return square;
+                }
+            }
+        }
+        throw new IllegalStateException("Position has no king for " + kingColor);
+    }
+
+    private boolean isSquareAttacked(
+            BoardPosition position,
+            Square target,
+            PieceColor attackingColor) {
+        for (char file = 'a'; file <= 'h'; file++) {
+            for (int rank = 1; rank <= 8; rank++) {
+                var source = new Square(file, rank);
+                var piece = position.pieceAt(source);
+                if (piece.isPresent()
+                        && piece.orElseThrow().color() == attackingColor
+                        && pieceAttacksSquare(position, piece.orElseThrow(), source, target)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean pieceAttacksSquare(
+            BoardPosition position,
+            Piece piece,
+            Square source,
+            Square target) {
+        var fileChange = target.file() - source.file();
+        var rankChange = target.rank() - source.rank();
+        var fileDistance = Math.abs(fileChange);
+        var rankDistance = Math.abs(rankChange);
+
+        return switch (piece.type()) {
+            case PAWN -> rankChange == (piece.color() == PieceColor.WHITE ? 1 : -1)
+                    && fileDistance == 1;
+            case KNIGHT -> isKnightMove(fileDistance, rankDistance);
+            case KING -> isKingMove(fileDistance, rankDistance);
+            case ROOK -> (fileChange == 0 || rankChange == 0)
+                    && pathIsClear(position, new Move(source, target));
+            case BISHOP -> fileDistance == rankDistance
+                    && pathIsClear(position, new Move(source, target));
+            case QUEEN -> (fileDistance == rankDistance || fileChange == 0 || rankChange == 0)
+                    && pathIsClear(position, new Move(source, target));
+        };
     }
 
     private Optional<IllegalMoveReason> movementFailure(
