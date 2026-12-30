@@ -186,3 +186,20 @@ slug: sistema-salas-ajedrez
 - decision: no instalar framework ni runner de terceros; mantener la interfaz nativa y postergar conexión HTTP, polling y heartbeat para T014.
 - traceability: AC2, AC3, AC9, AC11, AC12, AC13, AC14.
 - commit: `feat: build demo chess room UI`.
+
+## T014 — 2026-12-30
+
+- status: complete
+- red: en el navegador, la implementación inicial produjo `Illegal invocation`: `fetch` y los temporizadores almacenados se invocaban con el adaptador/poller como receptor y no con `globalThis`.
+- green: se pasó el receptor global explícitamente; las pruebas de regresión del adaptador HTTP y `RoomPoller` pasan.
+- implementation: `main.js` compone la UI con `HttpRoomServiceAdapter`; el lobby ofrece unión por lista o código; la vista real consume el estado del backend.
+- polling: nuevo `RoomPoller` programa ciclos de 1000 ms sin solapar; cada ciclo envía heartbeat y consulta el estado. Informa errores a la UI, reintenta después del intervalo y se detiene al finalizar la partida o descargar la página.
+- integration: `CHESS_API_URL=http://localhost:8080 node frontend/test/room-service-backend.integration.mjs` pasó con dos sesiones API; comprobó estado compartido, presencia, oferta/rechazo, movimiento y aceptación de tablas por acuerdo.
+- browser: dos páginas con frontend en `localhost:8000` y backend en `localhost:8080` probaron unión desde la lista y por código; el rival vio la oferta de tablas, el rechazo mantuvo la partida activa, la jugada `e2`–`e4` se sincronizó en el siguiente poll y la aceptación terminó la partida en ambas páginas.
+- files: `frontend/src/application/RoomPoller.js`, actualización de `RoomPage.js`, `main.js`, `HttpRoomServiceAdapter.js`, `frontend/index.html`, `frontend/styles.css`; pruebas en `room-poller.test.mjs`, `room-use-cases.test.mjs` y ampliación de `room-service-backend.integration.mjs`.
+- risk: nivel 1 según la tabla del plan; el estado del rival se consulta cada segundo y no se usan WebSockets.
+- review: el token de sesión viaja por `Authorization`; errores de API y polling se muestran; el ciclo no se solapa y para ante fin de partida/pagehide.
+- controls: 11 pruebas Node y `node --check` pasaron; la integración contra Javalin y la prueba manual real de dos páginas pasaron; `./mvnw clean verify` y `git diff --check` pasaron en la verificación final.
+- decision: usar polling de un segundo según el plan, mantener el fake para pruebas, y permitir ambas formas de unión (sala listada y código). El historial queda para T015.
+- traceability: AC4, AC8, AC9, AC11, AC12, AC14.
+- commit: `feat: connect frontend to chess API`.

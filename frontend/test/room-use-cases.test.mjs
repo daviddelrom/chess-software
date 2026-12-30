@@ -77,6 +77,22 @@ test("the fake port completes use cases without invoking fetch", async () => {
     }
 });
 
+test("HTTP adapter invokes the fetch implementation with the global receiver", async () => {
+    let receiver;
+    const adapter = new HttpRoomServiceAdapter({
+        fetchImplementation: function fetchImplementation() {
+            receiver = this;
+            return Promise.resolve(new Response("[]", {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            }));
+        },
+    });
+
+    await adapter.listOpenRooms();
+    assert.equal(receiver, globalThis);
+});
+
 test("HTTP adapter sends player sessions only in Authorization and exposes stable API errors", async () => {
     const move = { from: "e2", to: "e4", promotion: null };
     const httpPort = new HttpRoomServiceAdapter({ baseUrl });

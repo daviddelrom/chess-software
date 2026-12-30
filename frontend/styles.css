@@ -301,6 +301,22 @@ input::placeholder {
     margin-bottom: 0;
 }
 
+.join-code-form {
+    margin-top: 16px;
+    padding-top: 15px;
+    border-top: 1px solid #e8ece6;
+}
+
+.join-code-controls {
+    display: flex;
+    gap: 8px;
+}
+
+.join-code-controls input {
+    min-width: 0;
+    margin-bottom: 0;
+}
+
 .icon-button {
     display: grid;
     width: 37px;

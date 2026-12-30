@@ -90,7 +90,7 @@ export class HttpRoomServiceAdapter extends RoomServicePort {
 
         let response;
         try {
-            response = await this.#fetch(`${this.#baseUrl}${path}`, {
+            response = await this.#fetch.call(globalThis, `${this.#baseUrl}${path}`, {
                 method,
                 headers,
                 ...(body === undefined ? {} : { body: JSON.stringify(body) }),

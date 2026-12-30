@@ -37,6 +37,28 @@ assert.equal(joinedRoom.roomCode, roomCode);
 assert.equal(roomState.status, "PLAYING");
 assert.equal(roomState.position.pieces.length, 32);
 
+const guestState = await httpUseCases.getRoomState(roomCode, joinedRoom.playerSessionId);
+assert.deepEqual(guestState.position, roomState.position);
+assert.equal(guestState.status, "PLAYING");
+
+await httpUseCases.heartbeat(roomCode, sessionId);
+await httpUseCases.heartbeat(roomCode, joinedRoom.playerSessionId);
+const presenceState = await httpUseCases.getRoomState(roomCode, sessionId);
+assert.equal(presenceState.opponentPresence, "ONLINE");
+
+const offeredState = await httpUseCases.offerDraw(roomCode, sessionId);
+assert.equal(offeredState.pendingDrawOfferFrom, "WHITE");
+const guestOfferState = await httpUseCases.getRoomState(roomCode, joinedRoom.playerSessionId);
+assert.equal(guestOfferState.pendingDrawOfferFrom, "WHITE");
+
+const rejectedState = await httpUseCases.respondToDrawOffer(
+    roomCode,
+    joinedRoom.playerSessionId,
+    "REJECT",
+);
+assert.equal(rejectedState.pendingDrawOfferFrom, null);
+assert.equal(rejectedState.status, "PLAYING");
+
 const movedState = await httpUseCases.playMove(roomCode, sessionId, {
     from: "e2",
     to: "e4",
@@ -44,5 +66,18 @@ const movedState = await httpUseCases.playMove(roomCode, sessionId, {
 });
 assert.equal(movedState.recentMoves.length, 1);
 assert.equal(movedState.sideToMove, "BLACK");
+const guestMovedState = await httpUseCases.getRoomState(roomCode, joinedRoom.playerSessionId);
+assert.deepEqual(guestMovedState.position, movedState.position);
+assert.equal(guestMovedState.recentMoves.length, 1);
 
-console.log("Fake and HTTP RoomUseCases passed; HTTP adapter reached the running backend.");
+await httpUseCases.offerDraw(roomCode, joinedRoom.playerSessionId);
+const hostOfferState = await httpUseCases.getRoomState(roomCode, sessionId);
+assert.equal(hostOfferState.pendingDrawOfferFrom, "BLACK");
+const acceptedState = await httpUseCases.respondToDrawOffer(roomCode, sessionId, "ACCEPT");
+assert.equal(acceptedState.status, "FINISHED");
+assert.equal(acceptedState.resultCause, "AGREEMENT");
+const finalGuestState = await httpUseCases.getRoomState(roomCode, joinedRoom.playerSessionId);
+assert.equal(finalGuestState.status, "FINISHED");
+assert.equal(finalGuestState.resultCause, "AGREEMENT");
+
+console.log("HTTP adapter and two-player backend flow passed.");

@@ -1,3 +1,5 @@
+import { RoomPoller } from "./RoomPoller.js";
+
 const PIECE_SYMBOLS = {
     WHITE: { KING: "♔", QUEEN: "♕", ROOK: "♖", BISHOP: "♗", KNIGHT: "♘", PAWN: "♙" },
     BLACK: { KING: "♚", QUEEN: "♛", ROOK: "♜", BISHOP: "♝", KNIGHT: "♞", PAWN: "♟" },
@@ -8,6 +10,7 @@ const ERROR_MESSAGES = {
     alias_too_long: "El alias no puede superar 32 caracteres.",
     room_not_found: "La sala ya no está disponible. Actualiza la lista.",
     room_full: "La sala ya está llena.",
+    invalid_room_code: "El código de sala no es válido.",
     invalid_session: "No se pudo recuperar esta sesión.",
     not_your_turn: "Espera tu turno para mover.",
     invalid_move: "El movimiento no es válido en esta demostración.",
@@ -25,6 +28,7 @@ export class RoomPage {
     #currentRoom = null;
     #selectedSquare = null;
     #rooms = [];
+    #poller = null;
 
     constructor(root, roomUseCases) {
         if (!(root instanceof HTMLElement)) {
@@ -39,7 +43,12 @@ export class RoomPage {
     }
 
     async start() {
+        this.#root.ownerDocument.defaultView.addEventListener("pagehide", () => this.stop(), { once: true });
         await this.refreshRooms();
+    }
+
+    stop() {
+        this.#poller?.stop();
     }
 
     async refreshRooms() {
@@ -57,6 +66,7 @@ export class RoomPage {
         const alias = this.#root.querySelector("#player-alias").value;
         try {
             const created = await this.#roomUseCases.createRoom(alias);
+            this.#poller?.stop();
             this.#currentRoom = {
                 roomCode: created.roomCode,
                 gameId: created.gameId,
@@ -64,8 +74,9 @@ export class RoomPage {
                 side: created.assignedSide,
             };
             await this.#loadRoomState();
-            await this.refreshRooms();
             this.#clearError();
+            this.#startPolling();
+            await this.refreshRooms();
         } catch (error) {
             this.#showError(error);
         }
@@ -80,6 +91,7 @@ export class RoomPage {
         const alias = this.#root.querySelector("#player-alias").value;
         try {
             const joined = await this.#roomUseCases.joinRoom(room.roomCode, alias);
+            this.#poller?.stop();
             this.#currentRoom = {
                 roomCode: joined.roomCode,
                 gameId: joined.gameId,
@@ -87,8 +99,31 @@ export class RoomPage {
                 side: joined.assignedSide,
             };
             await this.#loadRoomState();
-            await this.refreshRooms();
             this.#clearError();
+            this.#startPolling();
+            await this.refreshRooms();
+        } catch (error) {
+            this.#showError(error);
+        }
+    }
+
+    async #joinRoomByCode(event) {
+        event.preventDefault();
+        const roomCode = this.#root.querySelector("#join-room-code").value.trim().toUpperCase();
+        const alias = this.#root.querySelector("#player-alias").value;
+        try {
+            const joined = await this.#roomUseCases.joinRoom(roomCode, alias);
+            this.#poller?.stop();
+            this.#currentRoom = {
+                roomCode: joined.roomCode,
+                gameId: joined.gameId,
+                playerSessionId: joined.playerSessionId,
+                side: joined.assignedSide,
+            };
+            await this.#loadRoomState();
+            this.#clearError();
+            this.#startPolling();
+            await this.refreshRooms();
         } catch (error) {
             this.#showError(error);
         }
@@ -143,16 +178,47 @@ export class RoomPage {
         try {
             const state = await action();
             this.#renderRoom(state);
+            if (state.status === "FINISHED") {
+                this.stop();
+            }
             this.#clearError();
         } catch (error) {
             this.#showError(error);
         }
     }
 
+    #startPolling() {
+        this.#poller?.stop();
+        this.#poller = new RoomPoller(async () => {
+            const room = this.#currentRoom;
+            if (!room) {
+                return;
+            }
+            await this.#roomUseCases.heartbeat(room.roomCode, room.playerSessionId);
+            const state = await this.#roomUseCases.getRoomState(room.roomCode, room.playerSessionId);
+            if (this.#currentRoom !== room) {
+                return;
+            }
+            this.#renderRoom(state);
+            this.#clearError();
+            if (state.status === "FINISHED") {
+                this.stop();
+            }
+        }, {
+            intervalMs: 1000,
+            onError: (error) => this.#showError(error),
+        });
+        this.#poller.start();
+    }
+
     #bindEvents() {
         this.#root.querySelector("#create-room-form").addEventListener(
             "submit",
             (event) => this.#createRoom(event),
+        );
+        this.#root.querySelector("#join-room-form").addEventListener(
+            "submit",
+            (event) => this.#joinRoomByCode(event),
         );
         this.#root.querySelector("#refresh-rooms").addEventListener(
             "click",

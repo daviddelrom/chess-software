@@ -37,7 +37,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T011 | Exponer las operaciones del backend mediante REST | Completada |
 | T012 | Separar los casos de uso del frontend de su adaptador de red | Completada |
 | T013 | Construir una interfaz de sala en español usando el fake compartido | Completada |
-| T014–T018 | Conectar y verificar el flujo completo con el backend | Pendientes |
+| T014 | Conectar la interfaz con la API y sincronizar las sesiones | Completada |
+| T015–T018 | Consultar el histórico y verificar la entrega completa | Pendientes |
 
 ---
 
@@ -1253,8 +1254,8 @@ Verificación realizada:
 ### Alcance y siguiente paso
 
 T012 no cambia todavía `frontend/index.html` ni presenta componentes visuales.
-T013 construye la UI y usa el fake para verificarla sin red. T014 conectará la
-misma UI al adaptador HTTP y añadirá la consulta periódica de estado y heartbeat.
+T013 construyó la UI y usó el fake para verificarla sin red. T014 conectó esa
+misma UI al adaptador HTTP y añadió la consulta periódica de estado y heartbeat.
 
 **Commit:** `feat: separate frontend service port and adapters`.
 
@@ -1355,6 +1356,128 @@ comprobó que `jwebserver` sirve `main.js` y `RoomPage.js` con tipo
 
 ---
 
+## T014 — Conectar la interfaz con la API
+
+### Para qué se hizo
+
+T013 dejó una interfaz completa, pero toda la actividad se resolvía dentro del
+fake de demostración. En T014, la misma interfaz comienza a usar el backend real:
+crear una sala, encontrarla en la lista, unirse mediante selección o código,
+consultar el tablero, mover piezas y negociar tablas ya pasan por el puerto de
+casos de uso y el adaptador HTTP de T012. El servidor es quien conserva y valida
+el estado; las páginas de ambos jugadores lo vuelven a consultar para reflejar los
+cambios del rival.
+
+### Composición del frontend y unión a salas
+
+[`main.js`](../../../../frontend/src/main.js) ahora construye
+`HttpRoomServiceAdapter` en lugar de `FakeRoomServicePort`. El adaptador usa por
+defecto la API local `http://localhost:8080`; la UI puede seguir sirviéndose por
+`jwebserver` en el puerto `8000`. La política CORS del backend ya permite ese
+origen local. El fake continúa disponible para las pruebas de T012–T013, pero ya
+no es la fuente de datos de la página normal.
+
+[`index.html`](../../../../frontend/index.html) cambia el distintivo a «Servidor
+local», aclara que el estado se sincroniza automáticamente y añade un formulario
+para unirse con un código. La persona puede seguir uniendo una sala de la lista,
+o escribir el código de seis caracteres que ve quien la creó. El código se
+normaliza a mayúsculas antes de enviarlo; ambos caminos usan `joinRoom` del mismo
+caso de uso y muestran errores del backend en la alerta de la página.
+
+[`RoomPage.js`](../../../../frontend/src/application/RoomPage.js) se ocupa de la
+composición de cada operación y actualiza la lista después de crear o unir. Al
+entrar en una sala conserva en memoria el código, el color y el identificador de
+sesión que entrega el servidor. Las operaciones protegidas reciben ese
+identificador mediante `HttpRoomServiceAdapter`; la interfaz no lo concatena a
+la URL ni lo escribe en mensajes. Los errores que ocurrieron al cargar la lista
+después de una acción exitosa permanecen visibles, en lugar de borrarse como si la
+acción completa hubiese terminado sin problemas.
+
+### Sincronización periódica y presencia
+
+[`RoomPoller.js`](../../../../frontend/src/application/RoomPoller.js) programa
+un intervalo fijo de un segundo. Un poll es una consulta periódica al servidor.
+Si una consulta anterior sigue activa cuando llega el siguiente intervalo, ese
+tick se omite: así la cadencia no se desplaza por el tiempo de respuesta y nunca
+hay dos ciclos simultáneos. En cada ciclo la página envía heartbeat con la sesión
+actual y después pide el estado de sala; así el backend mantiene la presencia y
+la respuesta incluye la posición, el turno, el rival y la oferta de tablas más
+recientes.
+
+El poller informa los errores a la UI, que los presenta en español, y vuelve a
+intentarlo en el siguiente intervalo. Se detiene al terminar la partida y cuando
+la página se descarga. `RoomPage.stop()` permite detener explícitamente el
+proceso. Una vez que el poll detecta una partida finalizada, no sigue enviando
+heartbeats de esa partida. Los botones continúan mostrando inmediatamente el
+resultado de la acción local; los cambios del rival aparecen en el siguiente
+poll, como define T014.
+
+### Compatibilidad de las funciones del navegador
+
+La primera prueba real en el navegador detectó dos fallos que las pruebas Node no
+habían mostrado: el `fetch` del navegador y `setTimeout`/`clearTimeout` necesitan
+ejecutarse con `globalThis` como receptor de JavaScript. Al guardar esas funciones
+en propiedades privadas y llamarlas como métodos, el receptor pasaba a ser el
+adaptador o `RoomPoller`; el navegador lanzaba `Illegal invocation`. Se corrigió
+la llamada explícita al adaptador y al programador, y se añadieron pruebas de
+regresión que verifican el receptor correcto. Este hallazgo explica por qué las
+pruebas locales de Node por sí solas no bastaban para validar la conexión web.
+
+### Pruebas y evidencia
+
+[`room-poller.test.mjs`](../../../../frontend/test/room-poller.test.mjs) añade
+pruebas nativas para comprobar que el intervalo es de 1000 ms, no hay más de un
+poll en curso, `start()` es idempotente, `stop()` cancela los siguientes ciclos,
+los errores se muestran al callback y el poller sigue activo después de un error.
+También se prueba el receptor de las funciones de temporizador.
+
+[`room-use-cases.test.mjs`](../../../../frontend/test/room-use-cases.test.mjs)
+incluye una prueba de regresión para el receptor de `fetch`. La prueba existente
+de autorización sigue comprobando que el identificador de sesión se manda solo
+en `Authorization`.
+
+[`room-service-backend.integration.mjs`](../../../../frontend/test/room-service-backend.integration.mjs)
+amplía la integración con Javalin real. Comprueba creación, listado y unión;
+consulta la misma posición desde los dos tokens; envía heartbeat y comprueba la
+presencia en línea; ofrece tablas y las rechaza; realiza `e2`–`e4` y compara la
+posición vista por la otra sesión; ofrece tablas de nuevo y acepta para verificar
+el resultado `FINISHED` con causa `AGREEMENT` en los dos estados.
+
+Verificación realizada:
+
+- `node --test frontend/test/*.test.mjs` pasó con 11 pruebas: fake multi-sesión,
+  poller y adapter/casos de uso.
+- `node --check` pasó para los módulos frontend modificados y la prueba de
+  integración.
+- Con el backend y `jwebserver -d frontend -p 8000` activos, el recorrido de dos
+  páginas reales confirmó creación y unión mediante la lista, el código de sala
+  y el color negro para quien se une. El creador detectó al rival conectado en el
+  siguiente poll.
+- El creador ofreció tablas; el rival las vio tras el poll y las rechazó. La
+  partida permaneció en curso. El creador movió `e2`–`e4`; el rival vio la pieza,
+  el movimiento y el nuevo turno en el siguiente poll.
+- El rival volvió a ofrecer tablas; el creador las aceptó y ambas páginas
+  terminaron con «Partida finalizada» y resultado por acuerdo.
+- La segunda sala se unió escribiendo el código en minúsculas; el formulario lo
+  normalizó y el servidor la aceptó.
+- `CHESS_API_URL=http://localhost:8080 node frontend/test/room-service-backend.integration.mjs`
+  pasó contra el backend real.
+- `./mvnw clean verify` y `git diff --check` se ejecutaron después de esta tarea;
+  la verificación final se registró en el progreso de implementación.
+
+### Alcance y siguiente paso
+
+La interfaz normal ya usa el backend local, pero mantiene una consulta periódica
+de un segundo en vez de conexiones push/WebSocket. El fake sigue para pruebas y
+demostración aislada. T014 no implementa la consulta visible del histórico; T015
+añadirá la ruta de histórico al flujo del usuario. La reanudación tras cerrar y
+volver a abrir la página, y el recorrido completo desde un clon limpio, siguen
+pendientes de las tareas posteriores.
+
+**Commit:** `feat: connect frontend to chess API`.
+
+---
+
 ## Qué se documentará en las siguientes tareas
 
 Al completar cada tarea se añadirá aquí su objetivo, los conceptos nuevos, los
@@ -1362,4 +1485,4 @@ archivos que los implementan, las decisiones relevantes, qué se dejó fuera, la
 prueba roja y verde, la revisión, el comando de verificación y el identificador de
 commit. Así el documento servirá como guía de estudio y como material para preparar
 la defensa, además de ser un historial legible del desarrollo. Quedan por
-documentar T014–T018.
+documentar T015–T018.

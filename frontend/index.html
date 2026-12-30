@@ -32,7 +32,7 @@
                     <p class="eyebrow">ANTES DE JUGAR</p>
                     <h2 id="lobby-title">Encuentra tu mesa</h2>
                 </div>
-                <span class="local-badge"><span aria-hidden="true"></span> Modo demostración</span>
+                <span class="local-badge"><span aria-hidden="true"></span> Servidor local</span>
             </div>
 
             <div class="lobby-grid">
@@ -59,6 +59,14 @@
                     <ul id="room-list" class="room-list" aria-live="polite">
                         <li class="empty-state">Cargando salas…</li>
                     </ul>
+                    <form id="join-room-form" class="join-code-form" novalidate>
+                        <label for="join-room-code">O únete con un código</label>
+                        <div class="join-code-controls">
+                            <input id="join-room-code" name="roomCode" type="text" maxlength="6"
+                                   autocomplete="off" placeholder="ABC123" aria-label="Código de sala">
+                            <button class="button button-secondary" type="submit">Unirse</button>
+                        </div>
+                    </form>
                 </section>
             </div>
         </section>
@@ -109,7 +117,7 @@
                             </button>
                         </div>
                     </section>
-                    <p class="demo-note">Esta interfaz usa datos de demostración. La partida real se conectará en el siguiente paso.</p>
+                    <p class="demo-note">La partida se guarda en el servidor local y se sincroniza automáticamente.</p>
                 </aside>
             </div>
         </section>
