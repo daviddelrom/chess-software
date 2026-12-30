@@ -117,9 +117,33 @@
                             </button>
                         </div>
                     </section>
+                    <section class="sidebar-card history-card">
+                        <p class="eyebrow">HISTÓRICO</p>
+                        <p class="sidebar-note">Consulta jugadores, resultado y jugadas al terminar.</p>
+                        <button id="view-game-history" class="button button-secondary full-width" type="button" hidden>
+                            Ver histórico
+                        </button>
+                    </section>
                     <p class="demo-note">La partida se guarda en el servidor local y se sincroniza automáticamente.</p>
                 </aside>
             </div>
+
+            <section id="history-panel" class="history-panel" aria-labelledby="history-title" hidden>
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow">PARTIDA FINALIZADA</p>
+                        <h3 id="history-title">Histórico de la partida</h3>
+                    </div>
+                </div>
+                <dl class="history-details">
+                    <div><dt>Jugadores</dt><dd id="history-players"></dd></div>
+                    <div><dt>Resultado</dt><dd id="history-result"></dd></div>
+                    <div><dt>Creada</dt><dd id="history-created-at"></dd></div>
+                    <div><dt>Finalizada</dt><dd id="history-finished-at"></dd></div>
+                </dl>
+                <h4>Jugadas</h4>
+                <ol id="history-moves" class="history-moves"></ol>
+            </section>
         </section>
 
         <footer class="page-footer">

@@ -68,3 +68,30 @@ test("fake sessions can offer, reject and accept draw offers", async () => {
     assert.equal(accepted.status, "FINISHED");
     assert.equal(accepted.resultCause, "AGREEMENT");
 });
+
+test("fake sessions can retrieve an authorized completed game history", async () => {
+    const storage = new SharedStorage();
+    const white = new RoomUseCases(new FakeRoomServicePort({ storage, sessionId: "white" }));
+    const black = new RoomUseCases(new FakeRoomServicePort({ storage, sessionId: "black" }));
+    const created = await white.createRoom("White");
+    const joined = await black.joinRoom(created.roomCode, "Black");
+    await white.offerDraw(created.roomCode, created.playerSessionId);
+    await black.respondToDrawOffer(created.roomCode, joined.playerSessionId, "ACCEPT");
+
+    const history = await white.getGameHistory(created.gameId, created.playerSessionId);
+    assert.equal(history.gameId, created.gameId);
+    assert.deepEqual(history.players, [
+        { alias: "White", side: "WHITE" },
+        { alias: "Black", side: "BLACK" },
+    ]);
+    assert.deepEqual(history.orderedMoves, []);
+    assert.equal(history.status, "FINISHED");
+    assert.equal(history.result, "DRAW");
+    assert.equal(history.resultCause, "AGREEMENT");
+    assert.equal(typeof history.timestamps.createdAt, "string");
+    assert.equal(typeof history.timestamps.finishedAt, "string");
+    assert.throws(
+        () => black.getGameHistory(created.gameId, "outsider"),
+        { code: "invalid_session" },
+    );
+});

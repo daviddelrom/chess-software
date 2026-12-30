@@ -50,7 +50,9 @@ final class RoomJsonCodec {
                 room.outcome().status().name(),
                 room.outcome().result().map(Enum::name).orElse(null),
                 room.outcome().cause().map(Enum::name).orElse(null),
-                room.pendingDrawOfferFrom().map(Enum::name).orElse(null));
+                room.pendingDrawOfferFrom().map(Enum::name).orElse(null),
+                room.createdAt().map(Instant::toString).orElse(null),
+                room.finishedAt().map(Instant::toString).orElse(null));
         return gson.toJson(data);
     }
 
@@ -80,7 +82,9 @@ final class RoomJsonCodec {
                     history,
                     outcome,
                     Optional.ofNullable(data.pendingDrawOfferFrom())
-                            .map(PieceColor::valueOf));
+                            .map(PieceColor::valueOf),
+                    Optional.ofNullable(data.createdAt()).map(Instant::parse),
+                    Optional.ofNullable(data.finishedAt()).map(Instant::parse));
         } catch (JsonParseException | IllegalArgumentException | NullPointerException exception) {
             throw new IllegalArgumentException("Stored room data is invalid", exception);
         }
@@ -188,7 +192,9 @@ final class RoomJsonCodec {
             String outcomeStatus,
             String result,
             String resultCause,
-            String pendingDrawOfferFrom) {
+            String pendingDrawOfferFrom,
+            String createdAt,
+            String finishedAt) {
     }
 
     private record PlayerData(

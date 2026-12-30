@@ -1478,6 +1478,85 @@ pendientes de las tareas posteriores.
 
 ---
 
+## T015 — Consultar el histórico de una partida
+
+### Para qué se hizo
+
+El puerto del frontend ya declaraba `getGameHistory`, pero ni el backend tenía
+la ruta ni la aplicación mostraba el resultado. T015 completa el recorrido desde
+la partida terminada hasta la consulta visible para cualquiera de sus dos
+jugadores, sin permitir que una lectura cambie el estado.
+
+### Contrato y autorización
+
+`GET /api/games/{gameId}/history` requiere la sesión en la cabecera de
+autorización. La respuesta incluye el identificador, alias y color de cada
+jugador, movimientos en orden de `ply`, estado, resultado, causa y las fechas
+`createdAt` y `finishedAt` en ISO-8601. No incluye los tokens de sesión ni la
+posición completa guardada junto a cada jugada.
+
+El servicio busca la partida por `gameId` y valida que la sesión pertenezca a
+uno de sus dos jugadores. Una partida inexistente produce `404 game_not_found`;
+una sesión ausente o ajena produce `403 invalid_session`; un identificador vacío
+o demasiado largo produce `400 bad_request`. La lectura no escribe en el
+repositorio.
+
+### Fechas y compatibilidad de datos
+
+[`Room.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/Room.java)
+registra la fecha de creación al crear la sala y la fecha de finalización al
+cerrar la partida por una jugada o por acuerdo de tablas.
+[`RoomJsonCodec.java`](../../../../src/main/java/es/ulpgc/is2/chess/infrastructure/RoomJsonCodec.java)
+persiste esos datos junto con el agregado. Los registros antiguos no contienen
+esas fechas; el codec los lee dejando los campos desconocidos como `null`, no
+inventando una fecha.
+
+### Componentes
+
+- [`GameHistory.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/GameHistory.java)
+  define el resultado de aplicación con DTOs de jugador y movimiento que no
+  revelan `playerSessionId`.
+- [`RoomRepository.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomRepository.java)
+  ofrece la búsqueda por identificador de partida usando el repositorio existente.
+- [`RoomService.java`](../../../../src/main/java/es/ulpgc/is2/chess/application/RoomService.java)
+  aplica la autorización y compone el histórico desde los movimientos persistidos.
+- [`RoomHttpApi.java`](../../../../src/main/java/es/ulpgc/is2/chess/infrastructure/http/RoomHttpApi.java)
+  expone la ruta, valida el identificador y convierte resultados y errores al
+  contrato HTTP.
+- [`RoomPage.js`](../../../../frontend/src/application/RoomPage.js) y
+  [`index.html`](../../../../frontend/index.html) ofrecen «Ver histórico» una
+  vez finalizada la partida y muestran jugadores, resultado, fechas y jugadas.
+  Los nombres se insertan como texto, no como HTML.
+- [`FakeRoomServicePort.js`](../../../../frontend/src/testing/FakeRoomServicePort.js)
+  produce el mismo esquema para que el fake siga sirviendo en pruebas.
+
+### Cómo se comprobó
+
+La nueva prueba HTTP se ejecutó antes de implementar y falló con `404` porque
+la ruta del histórico aún no existía. Después pasó junto con las pruebas del
+servicio y de SQLite. La prueba cubre ambos jugadores autorizados, movimientos
+ordenados, resultado/cause, fechas, partida inexistente, sesión inválida,
+autorización ausente, identificador mal formado y estado sin mutaciones.
+
+Las pruebas Node comprueban que el fake devuelve el DTO completo y rechaza una
+sesión ajena. La integración con el backend real comprueba el histórico de una
+partida completada por acuerdo, incluido el acceso de ambas sesiones. La
+prueba de movimientos verifica además que una partida terminada por jaque mate
+guarda una fecha de finalización posterior o igual a la creación. En navegador,
+dos sesiones reales terminaron por acuerdo y el botón «Ver histórico» mostró
+jugadores, resultado y fechas.
+
+### Alcance y siguiente paso
+
+La consulta visible está disponible después de finalizar la partida. T015 no
+añade una pantalla de historial de partidas anteriores ni búsqueda de partidas
+por usuario; T016 documentará cómo ejecutar el proyecto y recogerá capturas de
+la entrega.
+
+**Commit:** `feat: add game history endpoint and UI`.
+
+---
+
 ## Qué se documentará en las siguientes tareas
 
 Al completar cada tarea se añadirá aquí su objetivo, los conceptos nuevos, los
@@ -1485,4 +1564,4 @@ archivos que los implementan, las decisiones relevantes, qué se dejó fuera, la
 prueba roja y verde, la revisión, el comando de verificación y el identificador de
 commit. Así el documento servirá como guía de estudio y como material para preparar
 la defensa, además de ser un historial legible del desarrollo. Quedan por
-documentar T015–T018.
+documentar T016–T018.

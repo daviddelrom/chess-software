@@ -142,6 +142,7 @@ GET    /api/games/{gameId}/history
 
 - Peticiones inválidas/incompletas o movimiento ilegal: respuesta `400`; recurso inexistente: `404`; sesión inválida: `403`; sala llena, turno incorrecto, partida finalizada, oferta duplicada o respuesta sin oferta válida: `409`.
 - Error JSON común: `code` estable para pruebas y `message` breve en español. No incluir trazas, rutas del equipo ni datos internos.
+- El histórico devuelve jugadores solo con `alias` y `side`; cada jugada incluye `ply`, `from`, `to` y `promotion`. `timestamps.createdAt` y `timestamps.finishedAt` son fechas ISO-8601; `finishedAt` es `null` mientras la partida siga activa y cualquiera de las fechas puede ser `null` en partidas persistidas por versiones anteriores que no guardaban ese dato.
 - El estado expone `pendingDrawOfferFrom` como color del jugador oferente o `null`. Solo el rival de quien ofrece puede aceptar/rechazar. Aceptar termina la partida con causa `AGREEMENT`; rechazar la mantiene activa. Si el destinatario realiza una jugada legal, la oferta pendiente queda rechazada y se limpia.
 - Las tablas automáticas terminan la partida con causa estable: `STALEMATE`, `DEAD_POSITION`, `FIVEFOLD_REPETITION` o `SEVENTY_FIVE_MOVE_RULE`. Mate prevalece si la última jugada también completa la regla de setenta y cinco movimientos.
 - Las reclamaciones `THREEFOLD_REPETITION` y `FIFTY_MOVE_RULE` quedan fuera de la API y de la interfaz.
@@ -271,7 +272,7 @@ Todo el trabajo es serial: la persona está aprendiendo Java y cada paso debe qu
 | T012 |  | Implementar el puerto y adaptadores sustituibles | Un test construye el mismo `RoomUseCases` con `FakeRoomServicePort` y con `HttpRoomServiceAdapter` contra el backend de prueba; ambas instancias cumplen la misma operación y el fake no hace solicitudes de red | T011 | Constitution §2.9 | 1 |
 | T013 |  | Construir la interfaz de sala | En `jwebserver -d frontend -p 8000`, dos sesiones fake crean/listan y una selecciona una sala listada para unirse; se prueban los botones «Proponer tablas», «Aceptar tablas» y «Rechazar tablas», los errores visibles y textos en español | T012 | AC2, AC3, AC9, AC11, AC12, AC13, AC14 | 1 |
 | T014 |  | Conectar la interfaz con la API | Con dos navegadores reales, se selecciona una sala listada y se une; también se prueba unión por código; ambos ven la misma posición y la oferta; aceptar termina por acuerdo, rechazar o mover mantiene la partida activa; el rival ve cambios en el siguiente polling | T011, T013 | AC4, AC8, AC9, AC11, AC12, AC14 | 1 |
-| T015 |  | Añadir la consulta del histórico | Tras terminar una partida, cada jugador autorizado consulta movimientos ordenados, resultado y causa; recurso inexistente devuelve 404, sesión inválida 403 y petición incompleta 400 | T014 | AC9, AC10, AC11, AC15 | 1 |
+| T015 |  | Añadir la consulta del histórico | Tras terminar una partida, cada jugador autorizado consulta jugadores, movimientos ordenados, resultado, causa y fechas; el histórico aparece en la UI; recurso inexistente devuelve 404, sesión inválida 403 y petición incompleta 400; GET no muta la partida | T014 | AC9, AC10, AC11, AC15 | 1 |
 | T016 |  | Documentar ejecución y capturar evidencia | README contiene todos los elementos de Constitution §5.25; las capturas requeridas existen en `02-DOCS/wiki/defensa/capturas/` y muestran tablero, sala e histórico legibles | T015 | AC11, AC15, AC16 | 1 |
 | T017 |  | Verificar el flujo completo de dos jugadores | Siguiendo el README desde una copia limpia, dos navegadores crean/encuentran y seleccionan sala, juegan, prueban oferta de tablas, petición incompleta, sala/partida inexistente y jugada inválida; confirman que el estado sigue intacto, se desconectan/reanudan y verifican persistencia | T016 | AC1, AC3, AC4, AC5, AC8, AC9, AC10, AC12, AC14, AC15 | 1 |
 | T018 |  | Verificar higiene y build final | `./mvnw verify && git check-ignore data/chess.db && ! git ls-files | grep -E '(^|/)(target|out|build|bin)/|\.(class|jar|war|zip|exe|db)$'` termina correctamente | T017 | AC1, AC17 | 1 |
@@ -318,7 +319,8 @@ Todo el trabajo es serial: la persona está aprendiendo Java y cada paso debe qu
 
 **T015 — Interfaces**
 - Consume `GET /api/games/{gameId}/history` con `Authorization: Bearer <playerSessionId>`.
-- Produce `GameHistory(gameId, players, orderedMoves, status, result, resultCause, timestamps)`; partida inexistente → `404`, sesión inválida → `403`, error de formato/campos incompletos → `400`; no altera la partida.
+- Produce `GameHistory(gameId, players[{alias, side}], orderedMoves[{ply, from, to, promotion}], status, result, resultCause, timestamps{createdAt, finishedAt})`; las fechas se expresan como ISO-8601 y pueden ser `null` si aún no terminó o si el registro persistido es anterior a este dato.
+- La UI muestra el histórico al pulsar «Ver histórico» una vez finalizada la partida. Partida inexistente → `404`, sesión inválida → `403`, identificador incompleto/mal formado → `400`; la consulta no altera la partida ni expone tokens.
 
 Todos los pasos son seriales; ninguna fila lleva `[P]` porque el trabajo comparte contratos, archivos o estado. Cada comportamiento comienza con una prueba nueva: se ejecuta y se registra su fallo antes de implementar; después se vuelve a ejecutar la misma prueba y debe pasar. El riesgo de cada fila procede de `rsc risk` ejecutado sobre las rutas enumeradas en ella.
 

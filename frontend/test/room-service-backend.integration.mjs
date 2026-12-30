@@ -80,4 +80,20 @@ const finalGuestState = await httpUseCases.getRoomState(roomCode, joinedRoom.pla
 assert.equal(finalGuestState.status, "FINISHED");
 assert.equal(finalGuestState.resultCause, "AGREEMENT");
 
-console.log("HTTP adapter and two-player backend flow passed.");
+const history = await httpUseCases.getGameHistory(createdRoom.gameId, sessionId);
+assert.equal(history.gameId, createdRoom.gameId);
+assert.deepEqual(history.players.map(({ alias, side }) => side), ["WHITE", "BLACK"]);
+assert.deepEqual(history.orderedMoves.map(({ ply, from, to }) => ({ ply, from, to })), [
+    { ply: 1, from: "e2", to: "e4" },
+]);
+assert.equal(history.status, "FINISHED");
+assert.equal(history.result, "DRAW");
+assert.equal(history.resultCause, "AGREEMENT");
+assert.equal(typeof history.timestamps.createdAt, "string");
+assert.equal(typeof history.timestamps.finishedAt, "string");
+assert.deepEqual(
+    await httpUseCases.getGameHistory(createdRoom.gameId, joinedRoom.playerSessionId),
+    history,
+);
+
+console.log("HTTP adapter, game history and two-player backend flow passed.");

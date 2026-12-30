@@ -61,6 +61,8 @@ export class FakeRoomServicePort extends RoomServicePort {
                 pendingDrawOfferFrom: null,
                 result: null,
                 resultCause: null,
+                createdAt: new Date().toISOString(),
+                finishedAt: null,
             });
             this.#saveRooms(rooms);
             return this.#createdResponse(rooms.at(-1), "WHITE");
@@ -166,6 +168,7 @@ export class FakeRoomServicePort extends RoomServicePort {
                 room.status = "FINISHED";
                 room.result = "DRAW";
                 room.resultCause = "AGREEMENT";
+                room.finishedAt = new Date().toISOString();
             }
             room.pendingDrawOfferFrom = null;
             this.#saveRooms(rooms);
@@ -190,10 +193,20 @@ export class FakeRoomServicePort extends RoomServicePort {
             this.#authorize(room, playerSessionId);
             return {
                 gameId: room.gameId,
-                orderedMoves: room.moveHistory,
+                players: room.players.map(({ alias, side }) => ({ alias, side })),
+                orderedMoves: room.moveHistory.map(({ ply, from, to, promotion }) => ({
+                    ply,
+                    from,
+                    to,
+                    promotion,
+                })),
                 status: room.status,
                 result: room.result,
                 resultCause: room.resultCause,
+                timestamps: {
+                    createdAt: room.createdAt,
+                    finishedAt: room.finishedAt,
+                },
             };
         });
     }

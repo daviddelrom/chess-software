@@ -203,3 +203,19 @@ slug: sistema-salas-ajedrez
 - decision: usar polling de un segundo según el plan, mantener el fake para pruebas, y permitir ambas formas de unión (sala listada y código). El historial queda para T015.
 - traceability: AC4, AC8, AC9, AC11, AC12, AC14.
 - commit: `feat: connect frontend to chess API`.
+
+## T015 — 2026-12-30
+
+- status: complete
+- red: la prueba de contrato HTTP creó una partida, realizó jugadas y la finalizó; falló con `404` al consultar el histórico porque la ruta aún no estaba registrada.
+- implementation: `GET /api/games/{gameId}/history` busca por `gameId`, autoriza a cualquiera de los dos jugadores y devuelve jugadores sin tokens, jugadas ordenadas, estado, resultado, causa y marcas temporales. Las respuestas de error distinguen `400 bad_request`, `403 invalid_session` y `404 game_not_found`; GET no altera el estado.
+- timestamps: el agregado registra fecha de creación y fecha de finalización tanto al terminar por una jugada como por acuerdo. SQLite conserva ambas. Los datos anteriores a este cambio quedan sin fecha y la API los presenta como `null`.
+- frontend: tras finalizar, aparece «Ver histórico»; el panel presenta jugadores, resultado/cause, fechas localizadas y jugadas. El fake comparte el mismo esquema y sus pruebas verifican que no filtra sesiones.
+- integration: `CHESS_API_URL=http://127.0.0.1:8080 node frontend/test/room-service-backend.integration.mjs` pasó contra un servidor aislado con SQLite temporal. Comprobó la jugada `e2`–`e4`, tablas por acuerdo, el esquema completo y el acceso de ambas sesiones.
+- browser: dos páginas reales crearon y unieron una sala; el rival propuso tablas y el anfitrión las aceptó. «Ver histórico» mostró ambos jugadores, «Tablas por acuerdo» y fechas de creación y finalización.
+- files: `GameHistory.java`, `GameNotFound.java`, cambios en `RoomService`, `RoomRepository`, `Room`, `RoomJsonCodec` y `RoomHttpApi`; UI en `RoomPage.js`, `index.html` y `styles.css`; pruebas ampliadas en los tests Java, `fake-room-service-port.test.mjs` y `room-service-backend.integration.mjs`.
+- controls: `./mvnw clean verify` pasó con 141 pruebas Java; `node --test frontend/test/*.test.mjs` pasó con 12 pruebas; los `node --check` de los módulos cambiados y el script de integración, además de `git diff --check`, pasaron.
+- review: las fechas ausentes no se sustituyen por valores inventados; se comprueba la fecha de finalización en acuerdo y jaque mate; la UI usa `textContent` para nombres, evita mostrar tokens y descarta respuestas de histórico tardías si ya se cambió de sala.
+- decision: definir `timestamps` como `{ createdAt, finishedAt }` ISO-8601; permitir `null` únicamente cuando no hay fecha registrada o la partida aún no ha terminado. No se implementa una lista histórica por usuario, fuera del alcance de T015.
+- traceability: AC9, AC10, AC11, AC15.
+- commit: `feat: add game history endpoint and UI`.

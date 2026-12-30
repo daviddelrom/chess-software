@@ -11,7 +11,9 @@ import es.ulpgc.is2.chess.domain.Square;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MoveServiceTest {
     @Test
@@ -110,6 +112,11 @@ class MoveServiceTest {
         assertEquals(GameStatus.FINISHED, finalState.outcome().status());
         assertEquals(GameResult.BLACK_WINS, finalState.outcome().result().orElseThrow());
         assertEquals(GameOutcomeCause.CHECKMATE, finalState.outcome().cause().orElseThrow());
+        var storedRoom = fixture.storedRoom();
+        assertTrue(storedRoom.createdAt().isPresent());
+        assertTrue(storedRoom.finishedAt().isPresent());
+        assertFalse(storedRoom.finishedAt().orElseThrow()
+                .isBefore(storedRoom.createdAt().orElseThrow()));
         assertInstanceOf(
                 GameFinished.class,
                 fixture.service.playMove(

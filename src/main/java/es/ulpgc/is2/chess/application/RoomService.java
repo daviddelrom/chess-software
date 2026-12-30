@@ -10,6 +10,7 @@ import es.ulpgc.is2.chess.domain.PieceColor;
 import es.ulpgc.is2.chess.domain.Room;
 import es.ulpgc.is2.chess.domain.RoomPlayer;
 import es.ulpgc.is2.chess.domain.RoomStatus;
+import es.ulpgc.is2.chess.domain.Square;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -162,7 +163,7 @@ public final class RoomService {
             var nextHistory = new ArrayList<>(room.moveHistory());
             nextHistory.add(new MoveRecord(nextHistory.size() + 1, move, nextPosition));
             var nextOutcome = chessRules.evaluateOutcome(nextPosition, nextHistory);
-            var updatedRoom = room.recordMove(move, nextPosition, nextOutcome);
+            var updatedRoom = room.recordMove(move, nextPosition, nextOutcome, clock.instant());
             if (repository.replaceIfUnchanged(room, updatedRoom)) {
                 return RoomState.from(updatedRoom, playerSessionId, clock.instant());
             }
@@ -216,7 +217,7 @@ public final class RoomService {
             if (room.pendingDrawOfferFrom().orElseThrow() == respondingSide) {
                 return new NotDrawOfferRecipient();
             }
-            var updatedRoom = room.respondToDrawOffer(respondingSide, response);
+            var updatedRoom = room.respondToDrawOffer(respondingSide, response, clock.instant());
             if (repository.replaceIfUnchanged(room, updatedRoom)) {
                 return RoomState.from(updatedRoom, playerSessionId, clock.instant());
             }
@@ -229,6 +230,40 @@ public final class RoomService {
             return lookup.error().orElseThrow();
         }
         return RoomState.from(lookup.room().orElseThrow(), playerSessionId, clock.instant());
+    }
+
+    public RoomOperationResult getGameHistory(String gameId, String playerSessionId) {
+        if (gameId == null || gameId.isBlank() || gameId.length() > 128) {
+            return new GameNotFound(gameId == null ? "" : gameId);
+        }
+        if (playerSessionId == null || playerSessionId.isBlank()) {
+            return new InvalidSession();
+        }
+        var room = repository.findByGameId(gameId);
+        if (room.isEmpty()) {
+            return new GameNotFound(gameId);
+        }
+        var foundRoom = room.orElseThrow();
+        if (foundRoom.players().stream()
+                .noneMatch(player -> player.playerSessionId().equals(playerSessionId))) {
+            return new InvalidSession();
+        }
+        return new GameHistory(
+                foundRoom.gameId(),
+                foundRoom.players().stream()
+                        .map(player -> new GameHistory.Player(player.alias(), player.side()))
+                        .toList(),
+                foundRoom.moveHistory().stream()
+                        .map(move -> new GameHistory.Move(
+                                move.ply(),
+                                coordinate(move.move().from()),
+                                coordinate(move.move().to()),
+                                move.move().promotion().map(Enum::name).orElse(null)))
+                        .toList(),
+                foundRoom.status(),
+                foundRoom.outcome().result(),
+                foundRoom.outcome().cause(),
+                new GameHistory.Timestamps(foundRoom.createdAt(), foundRoom.finishedAt()));
     }
 
     public RoomOperationResult heartbeat(String roomCode, String playerSessionId) {
@@ -326,6 +361,10 @@ public final class RoomService {
 
     private boolean isRoomCode(String roomCode) {
         return roomCode != null && ROOM_CODE_PATTERN.matcher(roomCode).matches();
+    }
+
+    private String coordinate(Square square) {
+        return new String(new char[] {square.file(), (char) ('0' + square.rank())});
     }
 
     private String requireGeneratedId(String value, String idName) {

@@ -75,6 +75,7 @@ class SqliteRoomRepositoryTest {
         assertEquals(
                 Instant.parse("2026-12-30T12:00:00Z"),
                 reopenedRoom.players().getFirst().lastHeartbeatAt());
+        assertEquals(Optional.of(Instant.parse("2026-12-30T12:00:00Z")), reopenedRoom.createdAt());
         assertEquals(PieceColor.WHITE, reopenedRoom.pendingDrawOfferFrom().orElseThrow());
         assertEquals(currentState.outcome(), reopenedRoom.outcome());
     }
@@ -99,6 +100,7 @@ class SqliteRoomRepositoryTest {
         assertEquals("FINISHED", reopenedRoom.status().name());
         assertEquals("DRAW", reopenedRoom.outcome().result().orElseThrow().name());
         assertEquals("AGREEMENT", reopenedRoom.outcome().cause().orElseThrow().name());
+        assertEquals(Optional.of(Instant.parse("2026-12-30T12:00:00Z")), reopenedRoom.finishedAt());
         assertTrue(reopenedRoom.pendingDrawOfferFrom().isEmpty());
     }
 
@@ -194,6 +196,8 @@ class SqliteRoomRepositoryTest {
                 position,
                 history,
                 GameOutcome.active(),
+                Optional.empty(),
+                Optional.of(Instant.EPOCH),
                 Optional.empty());
         repository.saveIfAbsent(room);
 

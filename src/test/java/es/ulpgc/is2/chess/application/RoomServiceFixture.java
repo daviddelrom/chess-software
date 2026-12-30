@@ -118,7 +118,11 @@ final class RoomServiceFixture {
                 var history = new java.util.ArrayList<>(previous.moveHistory());
                 history.add(new MoveRecord(history.size() + 1, move, position));
                 var outcome = new ChessRules().evaluateOutcome(position, history);
-                rooms.put(previous.roomCode(), previous.recordMove(move, position, outcome));
+                rooms.put(previous.roomCode(), previous.recordMove(
+                        move,
+                        position,
+                        outcome,
+                        previous.createdAt().orElseThrow()));
                 return false;
             }
             rooms.put(updated.roomCode(), updated);

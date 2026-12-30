@@ -9,6 +9,8 @@ import com.google.gson.JsonParser;
 import es.ulpgc.is2.chess.application.CreateRoomResult;
 import es.ulpgc.is2.chess.application.DrawOfferAlreadyPending;
 import es.ulpgc.is2.chess.application.GameFinished;
+import es.ulpgc.is2.chess.application.GameHistory;
+import es.ulpgc.is2.chess.application.GameNotFound;
 import es.ulpgc.is2.chess.application.GameNotStarted;
 import es.ulpgc.is2.chess.application.InvalidInput;
 import es.ulpgc.is2.chess.application.InvalidInputReason;
@@ -50,6 +52,7 @@ import java.util.regex.Pattern;
 
 public final class RoomHttpApi {
     private static final Pattern ROOM_CODE_PATTERN = Pattern.compile("[A-Za-z0-9]{6}");
+    private static final Pattern GAME_ID_PATTERN = Pattern.compile("[A-Za-z0-9._-]{1,128}");
     private static final Pattern SQUARE_PATTERN = Pattern.compile("[a-h][1-8]", Pattern.CASE_INSENSITIVE);
     private static final String AUTHORIZATION_PREFIX = "Bearer ";
     private static final String FRONTEND_HOST = "localhost:8000";
@@ -85,6 +88,7 @@ public final class RoomHttpApi {
         app.post("/api/rooms/{roomCode}/draw-offers", this::offerDraw);
         app.post("/api/rooms/{roomCode}/draw-offers/response", this::respondToDrawOffer);
         app.post("/api/rooms/{roomCode}/heartbeat", this::heartbeat);
+        app.get("/api/games/{gameId}/history", this::getGameHistory);
     }
 
     private void registerExceptionHandlers(Javalin app) {
@@ -184,6 +188,23 @@ public final class RoomHttpApi {
         }
         var result = roomService.heartbeat(roomCode, requireSessionId(context));
         writeOperationResult(context, result);
+    }
+
+    private void getGameHistory(Context context) {
+        var gameId = context.pathParam("gameId");
+        if (!GAME_ID_PATTERN.matcher(gameId).matches()) {
+            throw badRequest("bad_request", "El identificador de partida no es válido.");
+        }
+        var result = roomService.getGameHistory(gameId, requireSessionId(context));
+        if (result instanceof GameHistory history) {
+            writeJson(context, 200, GameHistoryResponse.from(history));
+        } else if (result instanceof GameNotFound) {
+            writeError(context, 404, "game_not_found", "No se encontró la partida.");
+        } else if (result instanceof InvalidSession) {
+            writeError(context, 403, "invalid_session", "La sesión no es válida para esta partida.");
+        } else {
+            throw new IllegalStateException("Unsupported game history result");
+        }
     }
 
     private void writeOperationResult(Context context, RoomOperationResult result) {
@@ -421,6 +442,31 @@ public final class RoomHttpApi {
                     coordinate(moveRecord.move().to()),
                     moveRecord.move().promotion().map(Enum::name).orElse(null));
         }
+    }
+
+    private record GameHistoryResponse(
+            String gameId,
+            List<GameHistory.Player> players,
+            List<GameHistory.Move> orderedMoves,
+            RoomStatus status,
+            String result,
+            String resultCause,
+            GameTimestampsResponse timestamps) {
+        private static GameHistoryResponse from(GameHistory history) {
+            return new GameHistoryResponse(
+                    history.gameId(),
+                    history.players(),
+                    history.orderedMoves(),
+                    history.status(),
+                    history.result().map(Enum::name).orElse(null),
+                    history.resultCause().map(Enum::name).orElse(null),
+                    new GameTimestampsResponse(
+                            history.timestamps().createdAt().map(Object::toString).orElse(null),
+                            history.timestamps().finishedAt().map(Object::toString).orElse(null)));
+        }
+    }
+
+    private record GameTimestampsResponse(String createdAt, String finishedAt) {
     }
 
     private record PresenceUpdatedResponse(String opponentPresence) {

@@ -19,7 +19,23 @@ const ERROR_MESSAGES = {
     not_draw_offer_recipient: "Solo quien recibe la oferta puede responder.",
     game_not_started: "La partida todavía no ha comenzado.",
     game_finished: "La partida ha terminado.",
+    game_not_found: "No se encontró el histórico de esta partida.",
     network_error: "No se pudo conectar con el servidor.",
+};
+
+const RESULT_LABELS = {
+    WHITE_WINS: "Victoria de las blancas",
+    BLACK_WINS: "Victoria de las negras",
+    DRAW: "Tablas",
+};
+
+const CAUSE_LABELS = {
+    CHECKMATE: "jaque mate",
+    STALEMATE: "ahogado",
+    DEAD_POSITION: "posición muerta",
+    FIVEFOLD_REPETITION: "quinta repetición",
+    SEVENTY_FIVE_MOVE_RULE: "regla de los 75 movimientos",
+    AGREEMENT: "acuerdo",
 };
 
 export class RoomPage {
@@ -133,6 +149,7 @@ export class RoomPage {
         if (!this.#currentRoom) {
             return;
         }
+        this.#root.querySelector("#history-panel").hidden = true;
         const state = await this.#roomUseCases.getRoomState(
             this.#currentRoom.roomCode,
             this.#currentRoom.playerSessionId,
@@ -246,6 +263,10 @@ export class RoomPage {
             "click",
             () => this.#respondToDrawOffer("REJECT"),
         );
+        this.#root.querySelector("#view-game-history").addEventListener(
+            "click",
+            () => this.#showGameHistory(),
+        );
         this.#root.querySelector("#chessboard").addEventListener("click", (event) => {
             const square = event.target.closest("[data-square]");
             if (square) {
@@ -285,6 +306,7 @@ export class RoomPage {
     }
 
     #renderRoom(state) {
+        this.#root.querySelector("#view-game-history").hidden = state.status !== "FINISHED";
         this.#root.querySelector("#room-status").textContent = this.#statusText(state.status);
         this.#root.querySelector("#turn-status").textContent =
             state.sideToMove === "WHITE" ? "Juegan blancas" : "Juegan negras";
@@ -304,6 +326,70 @@ export class RoomPage {
             : state.status === "FINISHED"
                 ? `Partida terminada${state.resultCause === "AGREEMENT" ? " por acuerdo de tablas" : ""}.`
                 : "Espera a que comience la partida.";
+    }
+
+    async #showGameHistory() {
+        const room = this.#currentRoom;
+        if (!room) {
+            return;
+        }
+        try {
+            const history = await this.#roomUseCases.getGameHistory(
+                room.gameId,
+                room.playerSessionId,
+            );
+            if (this.#currentRoom !== room) {
+                return;
+            }
+            this.#renderGameHistory(history);
+            this.#root.querySelector("#history-panel").hidden = false;
+            this.#clearError();
+        } catch (error) {
+            this.#showError(error);
+        }
+    }
+
+    #renderGameHistory(history) {
+        this.#root.querySelector("#history-players").textContent = history.players
+            .map((player) => `${player.alias} (${player.side === "WHITE" ? "blancas" : "negras"})`)
+            .join(" · ");
+        const result = RESULT_LABELS[history.result] ?? "Resultado no disponible";
+        const cause = CAUSE_LABELS[history.resultCause];
+        this.#root.querySelector("#history-result").textContent =
+            cause ? `${result} por ${cause}` : result;
+        this.#root.querySelector("#history-created-at").textContent =
+            this.#formatTimestamp(history.timestamps.createdAt);
+        this.#root.querySelector("#history-finished-at").textContent =
+            this.#formatTimestamp(history.timestamps.finishedAt);
+
+        const moves = this.#root.querySelector("#history-moves");
+        moves.replaceChildren();
+        if (history.orderedMoves.length === 0) {
+            const emptyMessage = document.createElement("li");
+            emptyMessage.textContent = "La partida terminó sin jugadas.";
+            moves.append(emptyMessage);
+            return;
+        }
+        for (const move of history.orderedMoves) {
+            const item = document.createElement("li");
+            const promotion = move.promotion ? ` = ${move.promotion.toLowerCase()}` : "";
+            item.textContent = `${move.ply}. ${move.from}–${move.to}${promotion}`;
+            moves.append(item);
+        }
+    }
+
+    #formatTimestamp(timestamp) {
+        if (!timestamp) {
+            return "No disponible";
+        }
+        const date = new Date(timestamp);
+        if (Number.isNaN(date.getTime())) {
+            return "No disponible";
+        }
+        return new Intl.DateTimeFormat("es-ES", {
+            dateStyle: "medium",
+            timeStyle: "short",
+        }).format(date);
     }
 
     #renderBoard(position) {

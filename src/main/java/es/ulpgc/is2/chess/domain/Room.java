@@ -14,7 +14,9 @@ public record Room(
         BoardPosition position,
         List<MoveRecord> moveHistory,
         GameOutcome outcome,
-        Optional<PieceColor> pendingDrawOfferFrom) {
+        Optional<PieceColor> pendingDrawOfferFrom,
+        Optional<Instant> createdAt,
+        Optional<Instant> finishedAt) {
     public Room {
         requireText(roomCode, "roomCode");
         requireText(gameId, "gameId");
@@ -24,6 +26,15 @@ public record Room(
         moveHistory = List.copyOf(Objects.requireNonNull(moveHistory, "moveHistory"));
         Objects.requireNonNull(outcome, "outcome");
         Objects.requireNonNull(pendingDrawOfferFrom, "pendingDrawOfferFrom");
+        Objects.requireNonNull(createdAt, "createdAt");
+        Objects.requireNonNull(finishedAt, "finishedAt");
+        if (createdAt.isPresent()
+                && finishedAt.filter(at -> at.isBefore(createdAt.orElseThrow())).isPresent()) {
+            throw new IllegalArgumentException("A game cannot finish before it is created");
+        }
+        if (finishedAt.isPresent() && status != RoomStatus.FINISHED) {
+            throw new IllegalArgumentException("Only a finished game can have a finish timestamp");
+        }
         if (players.size() < 1 || players.size() > 2) {
             throw new IllegalArgumentException("A room must contain one or two players");
         }
@@ -54,7 +65,21 @@ public record Room(
     }
 
     public static Room waiting(String roomCode, String gameId, RoomPlayer host) {
-        return waiting(roomCode, gameId, host, Instant.EPOCH);
+        Objects.requireNonNull(host, "host");
+        if (host.side() != PieceColor.WHITE) {
+            throw new IllegalArgumentException("The room host must play white");
+        }
+        return new Room(
+                roomCode,
+                gameId,
+                RoomStatus.WAITING,
+                List.of(host.recordHeartbeat(Instant.EPOCH)),
+                BoardPosition.initial(),
+                List.of(),
+                GameOutcome.active(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty());
     }
 
     public static Room waiting(
@@ -75,6 +100,8 @@ public record Room(
                 BoardPosition.initial(),
                 List.of(),
                 GameOutcome.active(),
+                Optional.empty(),
+                Optional.of(heartbeatAt),
                 Optional.empty());
     }
 
@@ -94,6 +121,8 @@ public record Room(
                 BoardPosition.initial(),
                 List.of(),
                 GameOutcome.active(),
+                Optional.empty(),
+                createdAt,
                 Optional.empty());
     }
 
@@ -113,16 +142,23 @@ public record Room(
                         position,
                         moveHistory,
                         outcome,
-                        pendingDrawOfferFrom);
+                        pendingDrawOfferFrom,
+                        createdAt,
+                        finishedAt);
             }
         }
         throw new IllegalArgumentException("Player session does not belong to this room");
     }
 
-    public Room recordMove(Move move, BoardPosition resultingPosition, GameOutcome resultingOutcome) {
+    public Room recordMove(
+            Move move,
+            BoardPosition resultingPosition,
+            GameOutcome resultingOutcome,
+            Instant recordedAt) {
         Objects.requireNonNull(move, "move");
         Objects.requireNonNull(resultingPosition, "resultingPosition");
         Objects.requireNonNull(resultingOutcome, "resultingOutcome");
+        Objects.requireNonNull(recordedAt, "recordedAt");
         if (status != RoomStatus.PLAYING || outcome.status() != GameStatus.ACTIVE) {
             throw new IllegalStateException("Moves can only be recorded in an active game");
         }
@@ -145,7 +181,9 @@ public record Room(
                 resultingPosition,
                 updatedHistory,
                 resultingOutcome,
-                updatedStatus == RoomStatus.PLAYING ? updatedOffer : Optional.empty());
+                updatedStatus == RoomStatus.PLAYING ? updatedOffer : Optional.empty(),
+                createdAt,
+                updatedStatus == RoomStatus.FINISHED ? Optional.of(recordedAt) : finishedAt);
     }
 
     public Room offerDraw(PieceColor offeringSide) {
@@ -167,12 +205,15 @@ public record Room(
                 position,
                 moveHistory,
                 outcome,
-                Optional.of(offeringSide));
+                Optional.of(offeringSide),
+                createdAt,
+                finishedAt);
     }
 
-    public Room respondToDrawOffer(PieceColor respondingSide, DrawResponse response) {
+    public Room respondToDrawOffer(PieceColor respondingSide, DrawResponse response, Instant respondedAt) {
         Objects.requireNonNull(respondingSide, "respondingSide");
         Objects.requireNonNull(response, "response");
+        Objects.requireNonNull(respondedAt, "respondedAt");
         var offeringSide = pendingDrawOfferFrom.orElseThrow(
                 () -> new IllegalStateException("No draw offer is pending"));
         if (respondingSide == offeringSide) {
@@ -193,7 +234,9 @@ public record Room(
                 position,
                 moveHistory,
                 updatedOutcome,
-                Optional.empty());
+                Optional.empty(),
+                createdAt,
+                accepted ? Optional.of(respondedAt) : finishedAt);
     }
 
     private static void requireText(String value, String name) {

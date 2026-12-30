@@ -9,6 +9,12 @@ public interface RoomRepository {
 
     Optional<Room> findByCode(String roomCode);
 
+    default Optional<Room> findByGameId(String gameId) {
+        return findAll().stream()
+                .filter(room -> room.gameId().equals(gameId))
+                .findFirst();
+    }
+
     List<Room> findAll();
 
     boolean replaceIfUnchanged(Room previous, Room updated);

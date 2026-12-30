@@ -348,6 +348,82 @@ class RoomHttpContractTest {
     }
 
     @Test
+    void retrievesAuthorizedGameHistoryWithoutChangingTheGame() throws Exception {
+        var created = createRoom("White");
+        var roomCode = created.get("roomCode").getAsString();
+        var gameId = created.get("gameId").getAsString();
+        var whiteSession = created.get("playerSessionId").getAsString();
+        var joined = joinRoom(roomCode, "Black");
+        var blackSession = joined.get("playerSessionId").getAsString();
+
+        assertEquals(200, send(
+                "POST",
+                "/api/rooms/" + roomCode + "/moves",
+                "{\"from\":\"e2\",\"to\":\"e4\",\"promotion\":null}",
+                whiteSession,
+                null).statusCode());
+        assertEquals(200, send(
+                "POST",
+                "/api/rooms/" + roomCode + "/moves",
+                "{\"from\":\"e7\",\"to\":\"e5\",\"promotion\":null}",
+                blackSession,
+                null).statusCode());
+        send("POST", "/api/rooms/" + roomCode + "/draw-offers", null, whiteSession, null);
+        assertEquals(200, send(
+                "POST",
+                "/api/rooms/" + roomCode + "/draw-offers/response",
+                "{\"response\":\"ACCEPT\"}",
+                blackSession,
+                null).statusCode());
+
+        var historyResponse = send("GET", "/api/games/" + gameId + "/history", null, whiteSession, null);
+        assertEquals(200, historyResponse.statusCode());
+        var history = body(historyResponse);
+        assertEquals(gameId, history.get("gameId").getAsString());
+        assertEquals("FINISHED", history.get("status").getAsString());
+        assertEquals("DRAW", history.get("result").getAsString());
+        assertEquals("AGREEMENT", history.get("resultCause").getAsString());
+        assertEquals("White", history.getAsJsonArray("players").get(0)
+                .getAsJsonObject().get("alias").getAsString());
+        assertEquals("Black", history.getAsJsonArray("players").get(1)
+                .getAsJsonObject().get("alias").getAsString());
+        var moves = history.getAsJsonArray("orderedMoves");
+        assertEquals(2, moves.size());
+        assertEquals(1, moves.get(0).getAsJsonObject().get("ply").getAsInt());
+        assertEquals("e2", moves.get(0).getAsJsonObject().get("from").getAsString());
+        assertEquals(2, moves.get(1).getAsJsonObject().get("ply").getAsInt());
+        assertEquals("e5", moves.get(1).getAsJsonObject().get("to").getAsString());
+        assertTrue(history.getAsJsonObject("timestamps").has("createdAt"));
+        assertTrue(history.getAsJsonObject("timestamps").has("finishedAt"));
+        assertFalse(history.getAsJsonObject("timestamps").get("createdAt").isJsonNull());
+        assertFalse(history.getAsJsonObject("timestamps").get("finishedAt").isJsonNull());
+
+        var blackHistory = send("GET", "/api/games/" + gameId + "/history", null, blackSession, null);
+        assertEquals(200, blackHistory.statusCode());
+        assertEquals(history, body(blackHistory));
+
+        var unauthorized = send("GET", "/api/games/" + gameId + "/history", null, "outsider", null);
+        assertEquals(403, unauthorized.statusCode());
+        assertError(unauthorized, "invalid_session");
+
+        var missing = send("GET", "/api/games/unknown-game/history", null, whiteSession, null);
+        assertEquals(404, missing.statusCode());
+        assertError(missing, "game_not_found");
+
+        var malformed = send("GET", "/api/games/%20/history", null, whiteSession, null);
+        assertEquals(400, malformed.statusCode());
+        assertError(malformed, "bad_request");
+
+        var missingAuthorization = send("GET", "/api/games/" + gameId + "/history", null, null, null);
+        assertEquals(403, missingAuthorization.statusCode());
+        assertError(missingAuthorization, "invalid_session");
+
+        var currentState = send("GET", "/api/rooms/" + roomCode, null, whiteSession, null);
+        assertEquals("FINISHED", body(currentState).get("status").getAsString());
+        assertEquals(2, body(currentState).getAsJsonArray("recentMoves").size());
+    }
+
+    @Test
     void recordsHeartbeatsAndReturnsNotFoundForUnknownRoomOperations() throws Exception {
         var created = createRoom("White");
         var roomCode = created.get("roomCode").getAsString();
