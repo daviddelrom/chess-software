@@ -61,3 +61,16 @@ slug: sistema-salas-ajedrez
 - controls: `./mvnw clean verify` pasó con 49 pruebas; `git diff --check` pasó.
 - traceability: AC5, AC7.
 - commit: `feat: prevent moves that leave king in check`; identificador en el historial Git.
+
+## T005 — 2026-12-30
+
+- status: complete
+- red: la primera ejecución de `./mvnw -Dtest=SpecialMovesTest test` falló al compilar porque no existían los permisos de enroque, la casilla objetivo al paso ni la elección de promoción.
+- green: después de implementar reglas y estado, la suite focalizada pasó con 23 pruebas.
+- triangulation: los casos cubren enroque blanco/negro por ambos lados y sus restricciones, derechos revocados por mover/capturar torres, captura al paso para ambos colores y sus límites, y promoción blanca/negra con todas las elecciones legales y casos inválidos.
+- files: `BoardPosition.java`, `ChessRules.java`, `Move.java`, `CastleSide.java`, `CastlingRight.java`, `IllegalMoveReason.java`; `SpecialMovesTest.java`.
+- risk: nivel 1 según la tabla del plan; `rsc` no está disponible para el cálculo automatizado.
+- review: revisión manual del estado de derechos, expiración al paso, aplicación de capturas y validación del rey después de movimientos especiales; sin hallazgos pendientes.
+- controls: `./mvnw clean verify` pasó con 72 pruebas; `git diff --check` pasó.
+- traceability: AC6.
+- commit: `feat: implement special chess moves`; identificador en el historial Git.

@@ -28,7 +28,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T002 | Representar las piezas, las casillas y una posición de ajedrez | Completada |
 | T003 | Validar cómo se mueve cada tipo de pieza | Completada |
 | T004 | Detectar jaque y evitar movimientos que expongan al rey | Completada |
-| T005 en adelante | Añadir reglas especiales, finales, salas, persistencia, API e interfaz | Pendiente |
+| T005 | Aplicar enroque, captura al paso y promoción | Completada |
+| T006 en adelante | Resolver finales y construir salas, persistencia, API e interfaz | Pendiente |
 
 ---
 
@@ -325,6 +326,93 @@ nivel de riesgo 1 a T004; el ejecutable `rsc` no está disponible para recalcula
 automáticamente. La revisión manual del dominio no dejó hallazgos pendientes.
 
 **Commit:** `feat: prevent moves that leave king in check`.
+
+---
+
+## T005 — Aplicar enroque, captura al paso y promoción
+
+### Para qué se hizo
+
+Las reglas básicas de las piezas y la seguridad del rey ya estaban implementadas,
+pero quedaban tres movimientos especiales de las Leyes del Ajedrez. T005 los añade
+al validador sin sustituir el contrato de jugada existente.
+
+### Estado que ahora conserva la posición
+
+[`BoardPosition.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/BoardPosition.java)
+guarda, además de las piezas y el turno:
+
+- Los cuatro permisos de enroque. El permiso de cada lado se pierde para siempre
+  al mover el rey, mover la torre de su casilla inicial o capturar esa torre en su
+  casilla inicial. Volver a colocar una pieza en la casilla no recupera el permiso.
+- La casilla objetivo de captura al paso, si existe. Solo se crea tras el avance
+  inicial de dos casillas de un peón y desaparece al realizar cualquier jugada
+  posterior.
+
+`BoardPosition.initial()` inicia con los cuatro permisos y sin objetivo al paso.
+La posición sigue siendo inmutable: cada transición produce un tablero y estado
+nuevos.
+
+### Enroque
+
+[`CastleSide.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/CastleSide.java)
+identifica el lado corto o largo. El rey se mueve dos casillas desde su casilla
+inicial y la torre correspondiente se desplaza a la casilla que cruza el rey.
+Antes de aceptarlo se exige que el permiso siga vigente, que el rey y la torre
+estén en sus lugares, que el camino esté libre y que el rey no esté en jaque ni
+atraviese una casilla atacada. La posición resultante también pasa por la
+comprobación de seguridad de T004, lo que impide terminar en jaque.
+
+La comprobación funciona para blancas y negras y para ambos lados. Mover el rey o
+la torre de vuelta no restaura el permiso.
+
+### Captura al paso
+
+Se admite solo en la jugada inmediatamente posterior a que un peón rival avance
+dos casillas y solo si el peón que captura queda junto a él. El peón capturador
+termina en la casilla objetivo y el peón rival se elimina de la casilla que
+atravesó, no de la casilla de destino. La transición candidata vuelve a pasar por
+T004: si retirar ambos peones abre una línea de ataque contra el rey propio, la
+captura se rechaza sin alterar la posición original.
+
+### Promoción
+
+[`Move.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/Move.java)
+ahora acepta una opción de promoción. Las jugadas normales siguen pudiendo usar
+el constructor de dos argumentos; para promover se indica dama, torre, alfil o
+caballo. Al llegar a la última fila la elección es obligatoria. Se rechazan rey y
+peón como piezas de promoción, y también se rechaza enviar una elección de
+promoción en una jugada que no termina en esa fila. El peón se sustituye por la
+pieza elegida en la posición resultante, tanto al avanzar como al capturar.
+
+### Pruebas y evidencia
+
+[`SpecialMovesTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/domain/SpecialMovesTest.java)
+contiene 23 pruebas:
+
+- permisos iniciales, enroque corto y largo para ambos colores, movimiento de la
+  torre y caminos bloqueados;
+- rechazo del enroque estando en jaque, cruzando una casilla atacada o terminando
+  en una casilla atacada;
+- pérdida del permiso al mover rey/torre y al capturar una torre en su esquina;
+- captura al paso para blancas y negras, expiración del derecho y rechazo cuando
+  la captura expondría al rey;
+- promoción blanca por avance a casilla vacía, promoción por captura, las cuatro
+  piezas posibles, elección obligatoria y rechazo de rey, peón o elección
+  prematura.
+
+Las pruebas se escribieron antes de añadir las interfaces y el comportamiento; la
+primera ejecución falló al compilar porque aún no existían los permisos de
+enroque, el objetivo al paso ni la elección de promoción. Tras la implementación,
+`./mvnw -Dtest=SpecialMovesTest test` pasó las 23 pruebas.
+
+La comprobación completa `./mvnw clean verify` pasó con 72 pruebas: 23 de T005,
+14 de T004, 28 de T003, cinco de T002 y dos de bootstrap. `git diff --check` pasó.
+El plan asigna riesgo 1 a T005; el ejecutable `rsc` no está disponible para un
+cálculo automatizado. La revisión manual de los cambios y de sus casos límite no
+dejó hallazgos pendientes.
+
+**Commit:** `feat: implement special chess moves`.
 
 ---
 
