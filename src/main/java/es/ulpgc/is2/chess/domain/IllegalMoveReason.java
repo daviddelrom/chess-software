@@ -1,0 +1,11 @@
+package es.ulpgc.is2.chess.domain;
+
+public enum IllegalMoveReason {
+    NO_PIECE_AT_SOURCE,
+    WRONG_SIDE_TO_MOVE,
+    DESTINATION_OCCUPIED_BY_OWN_PIECE,
+    KING_CAPTURE_NOT_ALLOWED,
+    PATH_BLOCKED,
+    ILLEGAL_MOVEMENT,
+    SPECIAL_MOVE_REQUIRED
+}

@@ -35,3 +35,16 @@ slug: sistema-salas-ajedrez
 - traceability: AC4.
 - commit: `feat: model chess board position`; sin trailers de coautoría.
 - files: `src/main/java/es/ulpgc/is2/chess/domain/`, `src/test/java/es/ulpgc/is2/chess/domain/BoardPositionTest.java`.
+
+## T003 — 2026-12-30
+
+- status: complete
+- red: `./mvnw -Dtest=ChessRulesTest test` ejecutó 23 pruebas contra el validador provisional y produjo 19 fallos de aserción esperados; la lógica provisional rechazaba todo.
+- green: después de implementar las reglas básicas, la suite focalizada pasó con 28 pruebas. La revisión añadió el rechazo explícito a capturar al rey rival y una prueba que lo verifica.
+- triangulation: se comprueban movimientos de todas las piezas, sentidos de ambos colores, captura, caminos bloqueados, errores de turno/origen/destino, captura ilegal del rey y estado original tras rechazo.
+- files: `src/main/java/es/ulpgc/is2/chess/domain/ChessRules.java`, `MoveValidation.java`, `LegalMove.java`, `IllegalMove.java`, `IllegalMoveReason.java`; `src/test/java/es/ulpgc/is2/chess/domain/ChessRulesTest.java`.
+- risk: nivel 1 según la tabla del plan. No se pudo ejecutar el cálculo automatizado porque el comando `rsc` no está disponible en este entorno.
+- review: revisión manual del cambio; detectó que el primer diseño permitía capturar al rey. Se añadió el rechazo explícito. No quedan hallazgos pendientes en el alcance revisado.
+- controls: `./mvnw clean verify` pasó con 35 tests (28 de T003, cinco de T002 y dos de bootstrap); `git diff --check` pasó.
+- traceability: AC4, AC5.
+- commit: `feat: validate basic chess piece movement`; identificador en el historial Git.

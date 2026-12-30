@@ -1,0 +1,268 @@
+---
+type: implementation-notes
+title: Explicación de las tareas — Sistema de salas de ajedrez
+description: Registro detallado y comprensible de lo que se construye en cada tarea del proyecto.
+tags: [sdd, implementation, explanation, chess]
+topic: sdd
+slug: sistema-salas-ajedrez
+---
+
+# Explicación de las tareas — Sistema de salas de ajedrez
+
+Este documento explica, paso a paso, qué aporta cada tarea, qué archivos la forman,
+qué decisiones se tomaron, cómo se comprobó y qué queda pendiente. Está escrito para
+poder seguirlo sin tener que deducir la intención mirando solo el código.
+
+El trabajo se integra en tareas pequeñas. Cada una tiene una prueba que primero debe
+fallar y después pasar. Así se comprueba que la prueba detecta la ausencia del
+comportamiento antes de aceptar la implementación.
+
+El código y los nombres técnicos están en inglés, como exige la constitución. Esta
+explicación está en español para facilitar el estudio y la defensa.
+
+## Mapa de tareas
+
+| Tarea | Propósito | Estado |
+|---|---|---|
+| T001 | Preparar el proyecto, su compilación y las dos aplicaciones vacías | Completada |
+| T002 | Representar las piezas, las casillas y una posición de ajedrez | Completada |
+| T003 | Validar cómo se mueve cada tipo de pieza | Completada |
+| T004 en adelante | Añadir seguridad del rey, reglas especiales, salas, persistencia, API e interfaz | Pendiente |
+
+---
+
+## T001 — Preparar el proyecto y las dos aplicaciones
+
+### Para qué se hizo
+
+Antes de programar ajedrez había que dejar una base que cualquier persona pudiera
+compilar desde un clon del repositorio. La tarea también debía dejar visible la
+separación entre el servidor Java y la web estática.
+
+### Qué se añadió
+
+- [`pom.xml`](../../../pom.xml) configura un único proyecto Maven y fija Java 21.
+- Las dependencias fijadas son Javalin 6.7.0 para HTTP, Gson 2.13.2 para JSON,
+  SQLite JDBC 3.50.3.0 para persistencia y JUnit Jupiter 5.13.4 para pruebas.
+- Maven Compiler Plugin 3.13.0 compila con `--release 21`, activa `-Xlint:all` y
+  trata los avisos como errores. Maven Surefire 3.5.2 ejecuta las pruebas.
+- El Maven Wrapper usa la versión 3.4.0, el modo `only-script` y descarga Apache
+  Maven 3.9.11. Por eso se puede usar `./mvnw` en Linux/macOS o `mvnw.cmd` en
+  Windows sin instalar Maven globalmente. El modo `only-script` necesita un JDK
+  con `javac` en el primer uso y no añade un archivo JAR al repositorio.
+- [`ChessApplication.java`](../../../src/main/java/es/ulpgc/is2/chess/ChessApplication.java)
+  es el punto de entrada mínimo de la API. Inicia Javalin en el puerto 8080; todavía
+  no registra rutas de ajedrez.
+- [`frontend/index.html`](../../../frontend/index.html) es una página española
+  mínima. Aún no muestra tablero ni permite jugar.
+- [`ProjectBootstrapTest.java`](../../../src/test/java/es/ulpgc/is2/chess/ProjectBootstrapTest.java)
+  comprueba que la clase compilada del backend y el HTML del frontend existen.
+- [`.gitignore`](../../../.gitignore) evita añadir al repositorio compilaciones,
+  archivos del IDE, bases SQLite locales, archivos de entorno y otros binarios.
+  [`.gitattributes`](../../../.gitattributes) conserva los finales de línea de
+  Windows en el script `mvnw.cmd`.
+- La calibración SDD registra JUnit y los comandos `./mvnw test` y
+  `./mvnw verify` en [config.yaml](../config.yaml). Las convenciones escogidas
+  para Java están en [java.md](../../stack/java.md).
+
+### Cómo se comprobó
+
+1. Se ejecutó la prueba de bootstrap antes de añadir la aplicación y el HTML.
+   Falló con dos aserciones porque faltaban precisamente esos dos artefactos.
+2. Se añadieron los esqueletos mínimos y la misma prueba pasó.
+3. `./mvnw clean verify` compiló desde cero y pasó las dos pruebas.
+4. Se comprobó que no hay `maven-wrapper.jar` y que los resultados de compilación
+   y la base SQLite se ignoran.
+
+### Revisión y decisión pendiente
+
+La revisión de T001 detectó dos fallos en el script de Wrapper 3.3.2: no citaba
+correctamente la ruta del ejecutable con espacios y reconstruía mal la URL de
+`MVNW_REPOURL`. Regenerar el wrapper con la versión 3.4.0 corrigió ambos.
+
+La última revisión señaló otro caso que el estudiante aceptó dejar sin corregir:
+en Windows, una ruta al proyecto que contenga un apóstrofo podría romper la cadena
+de PowerShell del wrapper. Aquí no se pudo ejecutar ni verificar `mvnw.cmd` en
+Windows. La limitación y la decisión de conservar el script oficial están anotadas
+en el [registro de decisiones](../decisions.md).
+
+### Qué no significa que T001 esté terminada
+
+La página web es solo un marcador, el backend no tiene todavía rutas y no existe
+lógica de ajedrez. T001 demuestra una estructura compilable, no un juego funcional.
+
+**Commit:** `b8f2c8e` — `feat: bootstrap chess project`.
+
+---
+
+## T002 — Representar el tablero y la posición inicial
+
+### Para qué se hizo
+
+Las reglas de movimiento necesitan una representación común del tablero. T002 crea
+ese modelo: permite preguntar qué pieza ocupa una casilla y producir otra posición
+cuando una pieza se mueve.
+
+### Conceptos del modelo
+
+- [`Square.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/Square.java)
+  representa una casilla mediante columna (`a`–`h`) y fila (`1`–`8`). Su constructor
+  rechaza coordenadas fuera del tablero.
+- [`PieceColor.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/PieceColor.java)
+  distingue blancas y negras y puede devolver el color contrario.
+- [`PieceType.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/PieceType.java)
+  enumera rey, dama, torre, alfil, caballo y peón.
+- [`Piece.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/Piece.java)
+  combina color y tipo de pieza. Es un `record`, un tipo pequeño de datos con valores
+  inmutables.
+- [`Move.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/Move.java)
+  indica una casilla de origen y una de destino.
+- [`BoardPosition.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/BoardPosition.java)
+  guarda las piezas y el color al que le toca jugar.
+
+### Cómo se representa el tablero
+
+La posición usa un `Map<Square, Piece>` inmutable: cada entrada indica una casilla
+ocupada y una casilla sin entrada está vacía. Es como un inventario de las piezas
+que sí existen en el tablero. El mapa se copia al crear una nueva posición, por lo
+que una transición no altera la posición anterior.
+
+`BoardPosition.initial()` coloca 32 piezas: las dos filas traseras con el orden
+torre, caballo, alfil, dama, rey, alfil, caballo, torre; delante coloca los ocho
+peones de cada color. Las blancas tienen el primer turno.
+
+`movePiece()` es la operación de bajo nivel que construye una nueva posición,
+desplaza la pieza y cambia el turno. Comprueba que haya una pieza en el origen,
+pero no comprueba si el movimiento obedece las reglas. Esa validación se añade en
+T003; por ello, el método no debe usarse como sustituto del validador de ajedrez.
+
+### Cómo se comprobó
+
+[`BoardPositionTest.java`](../../../src/test/java/es/ulpgc/is2/chess/domain/BoardPositionTest.java)
+comprueba la disposición inicial, las 64 casillas, el turno, la inmutabilidad,
+una transición de cada color, el rechazo de un origen vacío y los límites de las
+coordenadas.
+
+En la revisión se detectó que el test solo verificaba el cambio de blancas a negras.
+Se añadió una segunda jugada y se verificó que el turno volviera a blancas. Una
+mutación deliberada que siempre devolvía `BLACK` hizo fallar la prueba, confirmando
+que ahora detecta ese error.
+
+`./mvnw clean verify` pasó con siete pruebas: cinco de tablero y dos de bootstrap.
+La revisión final de T002 aprobó el cambio.
+
+**Commit:** `d0d0a5b` — `feat: model chess board position`.
+
+---
+
+## T003 — Validar movimientos de piezas
+
+### Para qué se hizo
+
+El tablero ya sabe mover una pieza, pero esa operación por sí sola permitiría saltar
+piezas, mover fuera de turno o desplazar un alfil como si fuera una torre. T003 añade
+un árbitro de movimientos básicos: recibe una posición y una jugada, y responde si
+se puede aplicar o por qué se rechaza.
+
+### Contrato del validador
+
+[`ChessRules.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/ChessRules.java)
+expone:
+
+```text
+evaluateMove(position, move) -> MoveValidation
+```
+
+`MoveValidation` es un resultado cerrado con dos posibilidades:
+
+- [`LegalMove.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/LegalMove.java)
+  contiene la nueva posición, ya con la pieza desplazada y el turno cambiado.
+- [`IllegalMove.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/IllegalMove.java)
+  contiene una causa estable de rechazo, definida en
+  [`IllegalMoveReason.java`](../../../src/main/java/es/ulpgc/is2/chess/domain/IllegalMoveReason.java).
+
+Las causas actuales distinguen origen vacío, turno incorrecto, destino ocupado por
+una pieza propia, camino bloqueado, movimiento no permitido y necesidad de una
+jugada especial. Son códigos internos estables; la API futura los convertirá a
+mensajes comprensibles.
+
+### Reglas que sí se aplican
+
+| Pieza | Movimiento básico comprobado |
+|---|---|
+| Peón | Avanza una casilla; desde su fila inicial puede avanzar dos si no hay pieza en el camino; captura una pieza rival en diagonal hacia delante. La dirección cambia para negras. |
+| Caballo | Se desplaza en forma de «L» y puede saltar sobre otras piezas. |
+| Alfil | Avanza diagonalmente y no atraviesa piezas intermedias. |
+| Torre | Avanza por fila o columna y no atraviesa piezas intermedias. |
+| Dama | Combina el desplazamiento de torre y alfil, sin atravesar piezas intermedias. |
+| Rey | Avanza una casilla en cualquier dirección. La seguridad frente a jaque se añade en T004. |
+
+Para cualquier pieza, también se rechaza mover fuera de turno, mover desde una
+casilla vacía o terminar sobre una pieza propia. Se permite capturar una pieza
+rival si la geometría del movimiento es válida, pero el rey rival nunca se captura:
+la partida termina por jaque mate, no retirando el rey del tablero. Un movimiento rechazado no produce
+una posición nueva, así que no cambia el tablero original.
+
+### Qué queda expresamente para otras tareas
+
+- T004 comprobará jaque y que el rey no quede expuesto. Por eso este validador aún
+  no filtra movimientos que dejen al rey en jaque.
+- T005 implementará enroque, captura al paso y promoción. Un peón que llega a la
+  última fila devuelve `SPECIAL_MOVE_REQUIRED`; no se deja en el tablero como peón.
+- T006 añadirá mate, ahogado y tablas automáticas.
+
+Esta separación evita introducir reglas especiales antes de que el movimiento
+básico de cada pieza esté probado.
+
+### Pruebas y evidencia
+
+[`ChessRulesTest.java`](../../../src/test/java/es/ulpgc/is2/chess/domain/ChessRulesTest.java)
+contiene 28 pruebas con posiciones reales o preparadas a partir de ellas. Comprueban:
+
+- movimiento válido e inválido de cada tipo de pieza;
+- trayectorias bloqueadas de peones, torres, alfiles y damas;
+- movimiento de caballo por encima de otras piezas;
+- avance inicial de peón, movimiento negro en sentido contrario, captura diagonal
+  y rechazo de captura recta, avance largo, retroceso y movimiento lateral;
+- captura con peón y torre;
+- turno equivocado, origen vacío, destino propio y movimiento a la misma casilla;
+- rechazo de la captura del rey rival;
+- que una jugada ilegal no altere la posición original.
+
+Primero se ejecutaron los tests contra un validador provisional que rechazaba todos
+los movimientos. El resultado fue rojo: las jugadas legales de prueba fallaron por
+aserción, mostrando que los tests sí exigían comportamiento. Tras implementar el
+validador, `./mvnw -Dtest=ChessRulesTest test` pasó las 28 pruebas.
+
+### Revisión, verificación y cierre
+
+En la revisión manual se detectó que aceptar la captura del rey permitiría
+representar una situación que no existe en ajedrez: la partida termina por jaque
+mate, no retirando el rey. Se añadió `KING_CAPTURE_NOT_ALLOWED` y una prueba que
+prepara una posición con el rey rival en la trayectoria de una torre. Esta regla
+es independiente de la comprobación de jaque y seguridad del rey que corresponde
+a T004.
+
+La suite completa pasó con `./mvnw clean verify`: 35 pruebas, cero fallos, cero
+errores y cero pruebas omitidas. De ellas, 28 son de T003, cinco cubren el modelo
+de T002 y dos comprueban el bootstrap de T001. `git diff --check` tampoco encontró
+errores de espacios o finales de línea.
+
+El plan asigna riesgo 1 a T003. No fue posible ejecutar la calibración automática
+de riesgo porque el comando `rsc` no está disponible en este entorno; el código
+se revisó directamente. La revisión no dejó hallazgos pendientes dentro del alcance
+de T003. El cálculo automatizado de riesgo queda señalado como una limitación del
+proceso, no como una validación ejecutada.
+
+T003 queda completada en un commit exclusivo: `feat: validate basic chess piece
+movement`. El identificador se consulta en el historial Git.
+
+---
+
+## Qué se documentará en las siguientes tareas
+
+Al completar cada tarea se añadirá aquí su objetivo, los conceptos nuevos, los
+archivos que los implementan, las decisiones relevantes, qué se dejó fuera, la
+prueba roja y verde, la revisión, el comando de verificación y el identificador de
+commit. Así el documento servirá como guía de estudio y como material para preparar
+la defensa, además de ser un historial legible del desarrollo.
