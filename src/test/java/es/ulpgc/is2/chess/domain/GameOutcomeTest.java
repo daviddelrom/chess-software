@@ -115,7 +115,7 @@ class GameOutcomeTest {
     }
 
     @Test
-    void detectsDeadPositionWithTwoKnightsAgainstALoneKing() {
+    void doesNotCallTwoKnightsAgainstALoneKingADeadPosition() {
         var position = position(
                 PieceColor.BLACK,
                 piece("a1", PieceColor.WHITE, PieceType.KING),
@@ -126,9 +126,9 @@ class GameOutcomeTest {
         assertOutcome(
                 position,
                 List.of(),
-                GameStatus.FINISHED,
-                GameResult.DRAW,
-                GameOutcomeCause.DEAD_POSITION);
+                GameStatus.ACTIVE,
+                null,
+                null);
     }
 
     @Test
@@ -149,7 +149,7 @@ class GameOutcomeTest {
     }
 
     @Test
-    void doesNotCallPositionWithRookOrMultipleDifferentMinorsDead() {
+    void doesNotCallPositionWithRookOrDifferentMinorsDead() {
         var rookPosition = position(
                 PieceColor.WHITE,
                 piece("a1", PieceColor.WHITE, PieceType.KING),

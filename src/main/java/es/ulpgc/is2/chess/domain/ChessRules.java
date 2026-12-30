@@ -150,14 +150,6 @@ public final class ChessRules {
             return bishopSquareColors.stream().distinct().count() == 1;
         }
 
-        if (nonKingPieces.size() == 2
-                && nonKingPieces.stream().allMatch(piece -> piece.type() == PieceType.KNIGHT)) {
-            var firstKnightColor = nonKingPieces.get(0).color();
-            return nonKingPieces.get(1).color() == firstKnightColor
-                    && position.pieces().values().stream()
-                            .noneMatch(piece -> piece.type() != PieceType.KING
-                                    && piece.color() != firstKnightColor);
-        }
         return false;
     }
 

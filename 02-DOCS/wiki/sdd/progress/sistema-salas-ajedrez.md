@@ -83,7 +83,7 @@ slug: sistema-salas-ajedrez
 - triangulation: incluye mate blanco/negro, ahogado, material muerto/no muerto, cinco apariciones, diferencias de turno/derechos/captura al paso, límite 149/150, reinicios del contador y precedencia mate/75.
 - files: `BoardPosition.java`, `ChessRules.java`, `MoveRecord.java`, `PositionKey.java`, `GameOutcome.java`, `GameStatus.java`, `GameResult.java`, `GameOutcomeCause.java`; `GameOutcomeTest.java`.
 - risk: nivel 1 según la tabla del plan; `rsc` no está disponible para el cálculo automatizado.
-- review: se corrigió el conteo del estado actual en repetición cuando la oportunidad de captura al paso no es legal. Revisión manual de reglas y estado; sin hallazgos pendientes.
+- review: se corrigió el conteo del estado actual en repetición cuando la oportunidad de captura al paso no es legal. La revisión final también descartó declarar muerta una posición de dos caballos contra rey solo: aunque no se pueda forzar mate, sí es posible si el defensor coopera.
 - controls: `./mvnw clean verify` pasó con 94 pruebas; `git diff --check` pasó.
 - traceability: AC7, AC9.
-- commit: `feat: detect automatic chess game outcomes`; identificador en el historial Git.
+- commits: `feat: detect automatic chess game outcomes`; corrección posterior `fix: preserve possible knight mates`.

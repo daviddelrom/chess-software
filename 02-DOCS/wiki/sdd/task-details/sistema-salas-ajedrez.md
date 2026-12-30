@@ -471,13 +471,14 @@ se puede alcanzar mate:
 - solo quedan los dos reyes;
 - queda un único alfil o caballo además de los reyes;
 - quedan solo alfiles y todos están en casillas del mismo color;
-- quedan dos caballos del mismo bando contra el rey solo.
 
 Una torre, una combinación de alfil y caballo, alfiles de colores de casilla
-opuestos u otra combinación no reconocida no se declara muerta por material; el
-resultado sigue activo salvo que opere otra regla. Esto evita convertir «no se
-puede forzar el mate» en una tabla automática cuando el material todavía permite
-una secuencia legal de mate.
+opuestos, dos caballos contra un rey u otra combinación no reconocida no se
+declara muerta por material; el resultado sigue activo salvo que opere otra regla.
+En particular, dos caballos no pueden forzar el mate contra un rey solo, pero
+existe una secuencia legal de mate si el defensor coopera; eso no satisface la
+definición de posición muerta. Esta distinción evita confundir «no se puede forzar
+el mate» con «el mate es imposible».
 
 ### Repetición y estado de la posición
 
@@ -517,10 +518,10 @@ posición muerta, quinta repetición y, por último, la regla de 75 movimientos.
 contiene 22 pruebas. Cubren:
 
 - mate con victoria de cada color y ahogado;
-- material muerto por reyes solos, un alfil o caballo, dos caballos contra rey
-  solo y alfiles del mismo color de casilla;
-- material que no debe declararse muerto: alfiles opuestos, torre y combinación
-  alfil-caballo;
+- material muerto por reyes solos, un alfil o caballo y alfiles del mismo color
+  de casilla;
+- material que no debe declararse muerto: dos caballos contra rey solo, alfiles
+  opuestos, torre y combinación alfil-caballo;
 - quinta repetición, cuatro apariciones insuficientes, lado al turno, permisos de
   enroque y disponibilidad legal de captura al paso;
 - umbral 149/150, incremento del contador y reinicio por jugada de peón, captura
@@ -536,6 +537,11 @@ no disponible reveló que había que contar por separado la instantánea actual
 cuando su estado bruto difiere del último registro, aunque ambas posiciones sean
 equivalentes según las reglas; se corrigió y la prueba quedó verde.
 
+Una revisión final detectó que dos caballos contra rey solo no deben clasificarse
+como posición muerta: aunque no se pueda forzar mate, sí puede existir una
+secuencia legal de mate si el defensor coopera. Se quitó esa detección optimista y
+se añadió una prueba que exige que la posición permanezca activa.
+
 `./mvnw clean verify` pasó con 94 pruebas: 22 de T006, 23 de T005, 14 de T004,
 28 de T003, cinco de T002 y dos de bootstrap. `git diff --check` pasó. El plan
 asigna riesgo 1 a T006; `rsc` no está disponible para recalcularlo
@@ -544,6 +550,8 @@ mate, la clave de repetición y el reinicio del contador; no quedan hallazgos
 pendientes.
 
 **Commit:** `feat: detect automatic chess game outcomes`.
+
+**Corrección posterior:** `fix: preserve possible knight mates`.
 
 ---
 
