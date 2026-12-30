@@ -81,3 +81,14 @@ Registro append-only de decisiones que afectan a las especificaciones y planes d
 - El token temporal se transmite mediante la cabecera estándar `Authorization` con esquema `Bearer`; no se coloca en rutas, parámetros de consulta ni cookies.
 - Aunque el contrato general del plan enumera `GET /api/games/{gameId}/history`, el estudiante indica posponer esa consulta hasta la tarea dedicada T015. T011 expone las operaciones de sala, jugadas, tablas y presencia; T015 añadirá la consulta del histórico.
 - El mensaje del estudiante escribe “T0145”; se interpreta como T015, que es la tarea del plan dedicada al histórico. Si se refería a otro alcance, se aclarará antes de T015.
+
+## 2026-12-30 — Versión inicial y rediseño de la interfaz
+
+- Se interrumpe el plan después de T015 para mejorar la interfaz; T016–T018 permanecen pendientes.
+- El estudiante fija `0.1.0` como primera versión del proyecto. Maven y el frontend deben indicar la misma versión.
+- En adelante cada commit tendrá una versión propia en formato `x.y.z` dentro del mensaje y una etiqueta Git `vx.y.z`. Las correcciones o cambios sin nuevas funciones incrementan `z`; las funciones compatibles incrementan `y` y reinician `z`; los cambios incompatibles incrementan `x` y reinician `y` y `z`. La siguiente versión para el rediseño acordado es `0.2.0`.
+- El lobby pedirá primero un alias y distinguirá las acciones de crear sala, unirse a una sala de la lista, introducir un código y consultar partidas. Al entrar en una partida se oculta el lobby.
+- El tablero tendrá casillas cuadradas, se orientará desde el lado del jugador y distinguirá el turno propio del ajeno. Las casillas de destino legales se resaltarán al seleccionar una pieza.
+- «Mis partidas» se guardará en el navegador y dispositivo utilizados, sin cuentas de usuario. Para consultar partidas de otras personas se empleará el código de sala.
+- El estudiante acepta expresamente que cualquier persona que conozca o adivine el código de sala pueda consultar el histórico de una partida terminada, incluidos alias y jugadas.
+- Se aprueba el alcance anterior y el avance automático hasta su implementación y verificación.
