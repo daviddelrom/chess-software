@@ -1,5 +1,8 @@
 package es.ulpgc.is2.chess.domain;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -51,6 +54,166 @@ public final class ChessRules {
 
         var kingSquare = findKing(position, kingColor);
         return isSquareAttacked(position, kingSquare, kingColor.opposite());
+    }
+
+    public GameOutcome evaluateOutcome(BoardPosition position, List<MoveRecord> history) {
+        Objects.requireNonNull(position, "position");
+        Objects.requireNonNull(history, "history");
+
+        var sideToMove = position.sideToMove();
+        if (!hasAnyLegalMove(position)) {
+            if (isInCheck(position, sideToMove)) {
+                var winner = sideToMove.opposite() == PieceColor.WHITE
+                        ? GameResult.WHITE_WINS
+                        : GameResult.BLACK_WINS;
+                return GameOutcome.finished(winner, GameOutcomeCause.CHECKMATE);
+            }
+            return GameOutcome.finished(GameResult.DRAW, GameOutcomeCause.STALEMATE);
+        }
+
+        if (isDeadPosition(position)) {
+            return GameOutcome.finished(GameResult.DRAW, GameOutcomeCause.DEAD_POSITION);
+        }
+        if (hasFivefoldRepetition(position, history)) {
+            return GameOutcome.finished(GameResult.DRAW, GameOutcomeCause.FIVEFOLD_REPETITION);
+        }
+        if (position.halfmoveClock() >= 150) {
+            return GameOutcome.finished(GameResult.DRAW, GameOutcomeCause.SEVENTY_FIVE_MOVE_RULE);
+        }
+        return GameOutcome.active();
+    }
+
+    private boolean hasAnyLegalMove(BoardPosition position) {
+        var movingColor = position.sideToMove();
+        for (char fromFile = 'a'; fromFile <= 'h'; fromFile++) {
+            for (int fromRank = 1; fromRank <= 8; fromRank++) {
+                var from = new Square(fromFile, fromRank);
+                var piece = position.pieceAt(from);
+                if (piece.isEmpty() || piece.orElseThrow().color() != movingColor) {
+                    continue;
+                }
+                for (char toFile = 'a'; toFile <= 'h'; toFile++) {
+                    for (int toRank = 1; toRank <= 8; toRank++) {
+                        var to = new Square(toFile, toRank);
+                        if (isPromotionDestination(piece.orElseThrow(), to)) {
+                            for (var promotionType : legalPromotionTypes()) {
+                                if (evaluateMove(position, new Move(from, to, promotionType))
+                                        instanceof LegalMove) {
+                                    return true;
+                                }
+                            }
+                        } else if (evaluateMove(position, new Move(from, to)) instanceof LegalMove) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isPromotionDestination(Piece piece, Square destination) {
+        return piece.type() == PieceType.PAWN
+                && destination.rank() == (piece.color() == PieceColor.WHITE ? 8 : 1);
+    }
+
+    private List<PieceType> legalPromotionTypes() {
+        return List.of(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT);
+    }
+
+    private boolean isDeadPosition(BoardPosition position) {
+        var nonKingPieces = position.pieces().values().stream()
+                .filter(piece -> piece.type() != PieceType.KING)
+                .toList();
+        if (nonKingPieces.isEmpty()) {
+            return true;
+        }
+
+        var allMinors = nonKingPieces.stream()
+                .allMatch(piece -> piece.type() == PieceType.BISHOP || piece.type() == PieceType.KNIGHT);
+        if (!allMinors) {
+            return false;
+        }
+        if (nonKingPieces.size() == 1) {
+            return true;
+        }
+
+        var onlyBishops = nonKingPieces.stream()
+                .allMatch(piece -> piece.type() == PieceType.BISHOP);
+        if (onlyBishops) {
+            var bishopSquareColors = new ArrayList<Boolean>();
+            position.pieces().forEach((square, piece) -> {
+                if (piece.type() == PieceType.BISHOP) {
+                    bishopSquareColors.add(((square.file() - 'a') + square.rank()) % 2 == 0);
+                }
+            });
+            return bishopSquareColors.stream().distinct().count() == 1;
+        }
+
+        if (nonKingPieces.size() == 2
+                && nonKingPieces.stream().allMatch(piece -> piece.type() == PieceType.KNIGHT)) {
+            var firstKnightColor = nonKingPieces.get(0).color();
+            return nonKingPieces.get(1).color() == firstKnightColor
+                    && position.pieces().values().stream()
+                            .noneMatch(piece -> piece.type() != PieceType.KING
+                                    && piece.color() != firstKnightColor);
+        }
+        return false;
+    }
+
+    private boolean hasFivefoldRepetition(BoardPosition position, List<MoveRecord> history) {
+        var occurrences = new HashMap<PositionKey, Integer>();
+        var initialKey = repetitionKey(BoardPosition.initial());
+        occurrences.put(initialKey, 1);
+
+        var expectedPly = 1;
+        var lastRecordedPosition = BoardPosition.initial();
+        for (var moveRecord : history) {
+            Objects.requireNonNull(moveRecord, "history contains null move record");
+            if (moveRecord.ply() != expectedPly) {
+                throw new IllegalArgumentException("Move history plies must be continuous from 1");
+            }
+            lastRecordedPosition = moveRecord.positionAfterMove();
+            occurrences.merge(repetitionKey(lastRecordedPosition), 1, Integer::sum);
+            expectedPly++;
+        }
+
+        var currentKey = repetitionKey(position);
+        if (!lastRecordedPosition.matchesRecordedState(position)) {
+            occurrences.merge(currentKey, 1, Integer::sum);
+        }
+        return occurrences.values().stream().anyMatch(count -> count >= 5);
+    }
+
+    private PositionKey repetitionKey(BoardPosition position) {
+        var capturableEnPassantTarget = position.enPassantTarget()
+                .filter(target -> hasLegalEnPassantCapture(position, target))
+                .orElse(null);
+        return new PositionKey(
+                position.pieces(),
+                position.sideToMove(),
+                position.castlingRights(),
+                capturableEnPassantTarget);
+    }
+
+    private boolean hasLegalEnPassantCapture(BoardPosition position, Square target) {
+        var direction = position.sideToMove() == PieceColor.WHITE ? 1 : -1;
+        var sourceRank = target.rank() - direction;
+        for (var fileOffset : new int[] {-1, 1}) {
+            var sourceFile = target.file() + fileOffset;
+            if (sourceFile < 'a' || sourceFile > 'h') {
+                continue;
+            }
+            var source = new Square((char) sourceFile, sourceRank);
+            var piece = position.pieceAt(source);
+            if (piece.isPresent()
+                    && piece.orElseThrow().color() == position.sideToMove()
+                    && piece.orElseThrow().type() == PieceType.PAWN
+                    && evaluateMove(position, new Move(source, target)) instanceof LegalMove) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Square findKing(BoardPosition position, PieceColor kingColor) {

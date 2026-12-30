@@ -29,7 +29,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T003 | Validar cómo se mueve cada tipo de pieza | Completada |
 | T004 | Detectar jaque y evitar movimientos que expongan al rey | Completada |
 | T005 | Aplicar enroque, captura al paso y promoción | Completada |
-| T006 en adelante | Resolver finales y construir salas, persistencia, API e interfaz | Pendiente |
+| T006 | Detectar mate, ahogado y tablas automáticas | Completada |
+| T007 en adelante | Construir salas, persistencia, API e interfaz | Pendiente |
 
 ---
 
@@ -413,6 +414,136 @@ cálculo automatizado. La revisión manual de los cambios y de sus casos límite
 dejó hallazgos pendientes.
 
 **Commit:** `feat: implement special chess moves`.
+
+---
+
+## T006 — Detectar finales y tablas automáticas
+
+### Para qué se hizo
+
+El motor ya podía validar movimientos ordinarios y especiales, pero no decía
+cuándo la partida había terminado. T006 consulta las jugadas legales restantes y
+el historial para detectar mate, ahogado y las tablas que el alcance exige que
+sean automáticas.
+
+### Contrato del resultado
+
+[`ChessRules.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/ChessRules.java)
+expone:
+
+```text
+evaluateOutcome(position, history) -> GameOutcome
+```
+
+[`GameOutcome.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/GameOutcome.java)
+separa tres conceptos:
+
+- [`GameStatus.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/GameStatus.java):
+  la partida sigue `ACTIVE` o ya está `FINISHED`.
+- [`GameResult.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/GameResult.java):
+  blancas ganan, negras ganan o tablas.
+- [`GameOutcomeCause.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/GameOutcomeCause.java):
+  identifica `CHECKMATE`, `STALEMATE`, `DEAD_POSITION`,
+  `FIVEFOLD_REPETITION` o `SEVENTY_FIVE_MOVE_RULE`.
+
+Un resultado activo no contiene ganador ni causa; una partida terminada siempre
+contiene ambos. Se usan `Optional` para que ese estado se exprese sin valores
+nulos.
+
+### Detección de mate y ahogado
+
+El motor busca si el jugador al turno tiene al menos una jugada legal. Prueba las
+casillas de destino mediante el mismo `evaluateMove()` usado por el resto del
+dominio. Para un peón que puede llegar a la última fila, examina las cuatro
+promociones legales, no solo el movimiento sin elección.
+
+Si no hay jugadas legales y el rey está en jaque, es mate y gana el contrario.
+Si no hay jugadas legales y el rey no está en jaque, es ahogado y el resultado es
+tablas. Reutilizar el validador hace que el enroque, las capturas al paso, la
+promoción y la seguridad del rey cuenten también al determinar si queda alguna
+jugada.
+
+### Posición muerta
+
+La detección automática reconoce estas configuraciones de material en las que no
+se puede alcanzar mate:
+
+- solo quedan los dos reyes;
+- queda un único alfil o caballo además de los reyes;
+- quedan solo alfiles y todos están en casillas del mismo color;
+- quedan dos caballos del mismo bando contra el rey solo.
+
+Una torre, una combinación de alfil y caballo, alfiles de colores de casilla
+opuestos u otra combinación no reconocida no se declara muerta por material; el
+resultado sigue activo salvo que opere otra regla. Esto evita convertir «no se
+puede forzar el mate» en una tabla automática cuando el material todavía permite
+una secuencia legal de mate.
+
+### Repetición y estado de la posición
+
+[`MoveRecord.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/MoveRecord.java)
+registra el número de medio movimiento (*ply*), la jugada y la posición inmutable
+que quedó después. El medio movimiento cuenta una jugada de un solo color.
+El historial debe empezar en el ply 1 y ser continuo.
+
+[`PositionKey.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/PositionKey.java)
+compara las piezas, quién tiene el turno, los permisos de enroque y la oportunidad
+de captura al paso. No basta con que las piezas estén en las mismas casillas:
+perder el derecho de enroque cambia las jugadas disponibles. La casilla al paso
+solo distingue posiciones cuando el jugador puede efectuar legalmente esa captura;
+si el peón está clavado y capturar expondría al rey, esa oportunidad no cambia la
+posición a efectos de repetición. El contador de medio movimientos no forma parte
+de esta clave.
+
+La posición inicial cuenta como la primera aparición. La quinta aparición de la
+misma posición termina automáticamente en tablas.
+
+### Regla de setenta y cinco movimientos y precedencia
+
+[`BoardPosition.java`](../../../../src/main/java/es/ulpgc/is2/chess/domain/BoardPosition.java)
+conserva el contador de medios movimientos. Una jugada de peón o cualquier
+captura lo reinicia a cero; otra jugada lo incrementa. Al llegar a 150 medios
+movimientos sin peón ni captura —75 movimientos por cada lado— la partida termina
+en tablas.
+
+El orden de evaluación es importante: primero se buscan las jugadas legales y se
+detectan mate o ahogado. Por eso un mate producido justo al alcanzar el umbral de
+150 medios movimientos gana y no se sustituye por tablas. Después se comprueban
+posición muerta, quinta repetición y, por último, la regla de 75 movimientos.
+
+### Pruebas y evidencia
+
+[`GameOutcomeTest.java`](../../../../src/test/java/es/ulpgc/is2/chess/domain/GameOutcomeTest.java)
+contiene 22 pruebas. Cubren:
+
+- mate con victoria de cada color y ahogado;
+- material muerto por reyes solos, un alfil o caballo, dos caballos contra rey
+  solo y alfiles del mismo color de casilla;
+- material que no debe declararse muerto: alfiles opuestos, torre y combinación
+  alfil-caballo;
+- quinta repetición, cuatro apariciones insuficientes, lado al turno, permisos de
+  enroque y disponibilidad legal de captura al paso;
+- umbral 149/150, incremento del contador y reinicio por jugada de peón, captura
+  ordinaria o captura al paso;
+- precedencia del mate sobre la regla de 75 movimientos, resultado activo sin
+  final automático e historial con numeración de ply discontinua.
+
+La primera ejecución de `./mvnw -Dtest=GameOutcomeTest test` falló en compilación
+porque todavía no existían `MoveRecord`, `GameOutcome` ni sus tipos de resultado.
+Después de implementar el contrato y el comportamiento, la suite focalizada pasó
+con 22 pruebas. Durante la revisión, una prueba de repetición con captura al paso
+no disponible reveló que había que contar por separado la instantánea actual
+cuando su estado bruto difiere del último registro, aunque ambas posiciones sean
+equivalentes según las reglas; se corrigió y la prueba quedó verde.
+
+`./mvnw clean verify` pasó con 94 pruebas: 22 de T006, 23 de T005, 14 de T004,
+28 de T003, cinco de T002 y dos de bootstrap. `git diff --check` pasó. El plan
+asigna riesgo 1 a T006; `rsc` no está disponible para recalcularlo
+automáticamente. La revisión manual comprobó especialmente la precedencia de
+mate, la clave de repetición y el reinicio del contador; no quedan hallazgos
+pendientes.
+
+**Commit:** `feat: detect automatic chess game outcomes`.
 
 ---
 

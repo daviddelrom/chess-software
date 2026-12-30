@@ -23,16 +23,22 @@ public final class BoardPosition {
     private final PieceColor sideToMove;
     private final Set<CastlingRight> castlingRights;
     private final Square enPassantTarget;
+    private final int halfmoveClock;
 
     private BoardPosition(
             Map<Square, Piece> pieces,
             PieceColor sideToMove,
             Set<CastlingRight> castlingRights,
-            Square enPassantTarget) {
-        this.pieces = Map.copyOf(pieces);
+            Square enPassantTarget,
+            int halfmoveClock) {
+        this.pieces = Map.copyOf(Objects.requireNonNull(pieces, "pieces"));
         this.sideToMove = Objects.requireNonNull(sideToMove, "sideToMove");
-        this.castlingRights = Set.copyOf(castlingRights);
+        this.castlingRights = Set.copyOf(Objects.requireNonNull(castlingRights, "castlingRights"));
         this.enPassantTarget = enPassantTarget;
+        if (halfmoveClock < 0) {
+            throw new IllegalArgumentException("Halfmove clock cannot be negative");
+        }
+        this.halfmoveClock = halfmoveClock;
     }
 
     public static BoardPosition initial() {
@@ -50,7 +56,17 @@ public final class BoardPosition {
                 pieces,
                 PieceColor.WHITE,
                 EnumSet.allOf(CastlingRight.class),
-                null);
+                null,
+                0);
+    }
+
+    static BoardPosition restore(
+            Map<Square, Piece> pieces,
+            PieceColor sideToMove,
+            Set<CastlingRight> castlingRights,
+            Square enPassantTarget,
+            int halfmoveClock) {
+        return new BoardPosition(pieces, sideToMove, castlingRights, enPassantTarget, halfmoveClock);
     }
 
     public Optional<Piece> pieceAt(Square square) {
@@ -69,6 +85,25 @@ public final class BoardPosition {
 
     public Optional<Square> enPassantTarget() {
         return Optional.ofNullable(enPassantTarget);
+    }
+
+    public int halfmoveClock() {
+        return halfmoveClock;
+    }
+
+    Map<Square, Piece> pieces() {
+        return pieces;
+    }
+
+    Set<CastlingRight> castlingRights() {
+        return castlingRights;
+    }
+
+    boolean matchesRecordedState(BoardPosition other) {
+        return pieces.equals(other.pieces)
+                && sideToMove == other.sideToMove
+                && castlingRights.equals(other.castlingRights)
+                && Objects.equals(enPassantTarget, other.enPassantTarget);
     }
 
     public BoardPosition movePiece(Move move) {
@@ -145,7 +180,10 @@ public final class BoardPosition {
                 updatedPieces,
                 sideToMove.opposite(),
                 updatedRights,
-                nextEnPassantTarget);
+                nextEnPassantTarget,
+                movingPiece.type() == PieceType.PAWN || capturedPiece != null
+                        ? 0
+                        : halfmoveClock + 1);
     }
 
     private boolean isEnPassantCapture(Piece piece, Move move) {

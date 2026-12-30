@@ -74,3 +74,16 @@ slug: sistema-salas-ajedrez
 - controls: `./mvnw clean verify` pasó con 72 pruebas; `git diff --check` pasó.
 - traceability: AC6.
 - commit: `feat: implement special chess moves`; identificador en el historial Git.
+
+## T006 — 2026-12-30
+
+- status: complete
+- red: `./mvnw -Dtest=GameOutcomeTest test` falló al compilar porque no existían `MoveRecord`, `GameOutcome` ni sus tipos de resultado/causa.
+- green: después de implementar el contrato y la lógica, la suite focalizada pasó con 22 pruebas.
+- triangulation: incluye mate blanco/negro, ahogado, material muerto/no muerto, cinco apariciones, diferencias de turno/derechos/captura al paso, límite 149/150, reinicios del contador y precedencia mate/75.
+- files: `BoardPosition.java`, `ChessRules.java`, `MoveRecord.java`, `PositionKey.java`, `GameOutcome.java`, `GameStatus.java`, `GameResult.java`, `GameOutcomeCause.java`; `GameOutcomeTest.java`.
+- risk: nivel 1 según la tabla del plan; `rsc` no está disponible para el cálculo automatizado.
+- review: se corrigió el conteo del estado actual en repetición cuando la oportunidad de captura al paso no es legal. Revisión manual de reglas y estado; sin hallazgos pendientes.
+- controls: `./mvnw clean verify` pasó con 94 pruebas; `git diff --check` pasó.
+- traceability: AC7, AC9.
+- commit: `feat: detect automatic chess game outcomes`; identificador en el historial Git.
