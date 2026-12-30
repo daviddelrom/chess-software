@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
-import { FakeRoomServicePort } from "../src/testing/FakeRoomServicePort.mjs";
-import { HttpRoomServiceAdapter, RoomServiceError } from "../src/infrastructure/HttpRoomServiceAdapter.mjs";
-import { RoomUseCases } from "../src/application/RoomUseCases.mjs";
+import { FakeRoomServicePort } from "../src/testing/FakeRoomServicePort.js";
+import { HttpRoomServiceAdapter, RoomServiceError } from "../src/infrastructure/HttpRoomServiceAdapter.js";
+import { RoomUseCases } from "../src/application/RoomUseCases.js";
 
 const createdRoom = {
     roomCode: "ABC123",

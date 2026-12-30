@@ -1,4 +1,4 @@
-import { RoomServicePort } from "../application/RoomServicePort.mjs";
+import { RoomServicePort } from "../application/RoomServicePort.js";
 
 export class RoomServiceError extends Error {
     constructor(status, code, message) {

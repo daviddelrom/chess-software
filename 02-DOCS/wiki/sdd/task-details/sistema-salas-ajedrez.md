@@ -36,7 +36,8 @@ explicación está en español para facilitar el estudio y la defensa.
 | T010 | Persistir salas y partidas en SQLite | Completada |
 | T011 | Exponer las operaciones del backend mediante REST | Completada |
 | T012 | Separar los casos de uso del frontend de su adaptador de red | Completada |
-| T013–T018 | Construir la interfaz y verificar el flujo completo | Pendientes |
+| T013 | Construir una interfaz de sala en español usando el fake compartido | Completada |
+| T014–T018 | Conectar y verificar el flujo completo con el backend | Pendientes |
 
 ---
 
@@ -1162,19 +1163,25 @@ transporte. T012 establece la frontera del frontend: `RoomUseCases` depende de u
 puerto de operaciones, y dos adaptadores distintos implementan ese puerto.
 
 El frontend sigue usando JavaScript nativo, sin framework ni dependencia de
-ejecución. Los archivos `.mjs` son módulos ES, el formato de módulos incluido en
-los navegadores y Node.js. Las pruebas usan el módulo `node:test` integrado en
-Node; no se añadió un paquete de pruebas ni un paso de compilación de frontend.
+ejecución. Los módulos de aplicación tienen extensión `.js` y
+[`package.json`](../../../../frontend/package.json) declara `"type": "module"`
+para que Node.js los trate como módulos ES. Los scripts de pruebas conservan la
+extensión `.mjs` y usan el módulo `node:test` integrado en Node; no se añadió un
+paquete de pruebas ni un paso de compilación de frontend. Este ajuste de extensión
+se hizo al servir la UI con `jwebserver`: ese servidor local entrega `.mjs` con un
+tipo MIME genérico que el navegador bloquea al cargarlo como módulo. Los archivos
+`.js` se sirven como JavaScript y Node conserva la semántica ES por la declaración
+del paquete del frontend.
 
 ### Puerto de operaciones y casos de uso
 
-[`RoomServicePort.mjs`](../../../../frontend/src/application/RoomServicePort.mjs)
+[`RoomServicePort.js`](../../../../frontend/src/application/RoomServicePort.js)
 describe las operaciones que necesita la interacción de sala: crear/listar/unirse,
 consultar estado, jugar, ofrecer/responder tablas, enviar heartbeat y consultar
 el histórico. Es una clase base mínima que falla explícitamente si se invoca una
 operación que un adaptador no implementa.
 
-[`RoomUseCases.mjs`](../../../../frontend/src/application/RoomUseCases.mjs)
+[`RoomUseCases.js`](../../../../frontend/src/application/RoomUseCases.js)
 recibe el puerto en el constructor y reenvía cada acción al colaborador
 correspondiente. Comprueba que se proporcionaron todas las operaciones requeridas,
 pero admite dobles estructurales de JavaScript y no fuerza que la prueba herede de
@@ -1183,7 +1190,7 @@ instancia de casos de uso se puede construir con el fake o el adaptador HTTP.
 
 ### Adaptador HTTP
 
-[`HttpRoomServiceAdapter.mjs`](../../../../frontend/src/infrastructure/HttpRoomServiceAdapter.mjs)
+[`HttpRoomServiceAdapter.js`](../../../../frontend/src/infrastructure/HttpRoomServiceAdapter.js)
 implementa el puerto con `fetch`. Traduce las operaciones a las rutas REST de
 T011, serializa los cuerpos JSON y devuelve los DTO JSON al caso de uso. La URL
 base por defecto es `http://localhost:8080`, pero puede inyectarse para pruebas.
@@ -1202,12 +1209,11 @@ añadirá en T015.
 
 ### Adaptador falso
 
-[`FakeRoomServicePort.mjs`](../../../../frontend/src/testing/FakeRoomServicePort.mjs)
-es un doble configurable para las pruebas de interacción que se ampliarán con
-T013. Devuelve respuestas preparadas y registra la operación y sus argumentos.
-No importa el adaptador HTTP y no ejecuta `fetch`, así que no requiere servidor ni
-red. Sirve para ejercitar la misma clase `RoomUseCases` en un modo completamente
-aislado.
+[`FakeRoomServicePort.js`](../../../../frontend/src/testing/FakeRoomServicePort.js)
+es un doble configurable para las pruebas y la demostración. Mantiene la misma
+frontera de puerto que el adaptador HTTP y puede registrar las operaciones y sus
+argumentos. En T013 se amplía con salas compartidas entre sesiones, para recorrer
+la interfaz desde dos pestañas sin backend ni red.
 
 ### Pruebas y evidencia
 
@@ -1247,10 +1253,105 @@ Verificación realizada:
 ### Alcance y siguiente paso
 
 T012 no cambia todavía `frontend/index.html` ni presenta componentes visuales.
-T013 construirá la UI y usará el fake para verificarla sin red. T014 conectará la
+T013 construye la UI y usa el fake para verificarla sin red. T014 conectará la
 misma UI al adaptador HTTP y añadirá la consulta periódica de estado y heartbeat.
 
 **Commit:** `feat: separate frontend service port and adapters`.
+
+---
+
+## T013 — Construir la interfaz de sala
+
+### Para qué se hizo
+
+Hasta T012 existía el contrato para que una interfaz solicitara operaciones de
+sala, pero no había una experiencia navegable para crear una partida o entrar en
+una ya abierta. T013 añade una primera interfaz completa de lobby y sala, en
+español, para observar el flujo con dos sesiones sin depender todavía del backend
+real. El modo de demostración se identifica en pantalla para no confundirlo con la
+partida real que se conectará en T014.
+
+### Estructura de la página
+
+[`index.html`](../../../../frontend/index.html) reemplaza el contenido provisional
+por la página accesible en español. Presenta un formulario para indicar el alias y
+crear una sala, un listado de salas abiertas con acción para unirse, y un panel de
+partida. El panel muestra el código de sala, el color asignado, el tablero, el
+turno, el estado, el número de movimientos, la presencia del rival y las acciones
+de tablas. Los controles de respuesta aparecen solo cuando la otra persona tiene
+una oferta pendiente; los controles se ocultan si la partida no está en curso.
+Los errores se muestran en una región anunciada como alerta.
+
+[`styles.css`](../../../../frontend/styles.css) da estilo al lobby, a la sala, al
+tablero de 64 casillas y a los controles. Incluye distribución adaptable para
+pantallas estrechas. No se añadió framework ni dependencia de estilos.
+
+[`RoomPage.js`](../../../../frontend/src/application/RoomPage.js) conecta eventos
+del DOM con `RoomUseCases`: crear y listar salas, seleccionar una sala listada,
+unirse, actualizar el estado, representar tablero/turno/presencia y proponer,
+aceptar o rechazar tablas. Traduce códigos de error estables a mensajes españoles.
+Los alias y los datos de las casillas se insertan como texto, no como HTML, y el
+tablero se construye con botones etiquetados para lectores de pantalla. La
+selección de casillas permite enviar una jugada a la demostración, pero no valida
+las reglas del ajedrez; esa validación corresponde al backend.
+
+[`main.js`](../../../../frontend/src/main.js) compone `RoomPage`, `RoomUseCases`
+y el fake. Cada pestaña conserva un identificador de sesión en `sessionStorage`,
+mientras que el estado común de las salas de demostración se guarda en
+`localStorage`. Así, dos sesiones del mismo navegador pueden compartir las salas
+y cada una mantiene su identidad de jugador. Esta persistencia es solo un soporte
+local de demostración, no reemplaza SQLite ni la persistencia del servidor.
+
+### Fake multi-sesión y pruebas
+
+[`FakeRoomServicePort.js`](../../../../frontend/src/testing/FakeRoomServicePort.js)
+ahora implementa las operaciones necesarias para la interfaz sobre el mismo
+contrato de T012. Crea una posición inicial, lista únicamente las salas que
+esperan rival, asigna blancas a quien crea y negras a quien se une, y mantiene el
+estado compartido entre instancias cuando se inyecta el mismo almacenamiento.
+Simula alternancia de turno y movimientos para la demostración, así como ofertas
+pendientes, rechazo y fin por acuerdo al aceptar. También valida casos visibles
+como alias vacío, sala no disponible, sesión inválida y turno incorrecto. No
+ejecuta `fetch` y no representa un motor legal de ajedrez.
+
+[`fake-room-service-port.test.mjs`](../../../../frontend/test/fake-room-service-port.test.mjs)
+añade pruebas nativas `node:test` con un almacenamiento compartido de prueba. Una
+prueba crea una sala en una sesión, la lista desde otra, se une a la sala
+seleccionada y comprueba que la partida pasa a tener dos jugadores. La segunda
+prueba recorre oferta, rechazo —la partida sigue en curso— y una oferta posterior
+aceptada —la partida termina con causa `AGREEMENT`—. Las pruebas T012 se
+mantienen; sus imports ahora apuntan a módulos `.js`.
+
+### Compatibilidad al servir módulos
+
+Al probar la página con `jwebserver -d frontend -p 8000`, se comprobó en el
+navegador que este servidor entrega `.mjs` con un tipo MIME genérico que no se
+acepta para scripts de módulo. Por ello, los módulos fuente de T012 se renombraron
+a `.js`, sus imports se actualizaron y
+[`package.json`](../../../../frontend/package.json) declara `"type": "module"`
+para que Node siga interpretándolos como ES modules. Los scripts de pruebas
+`*.test.mjs` y `room-service-backend.integration.mjs` conservan `.mjs`. Se
+comprobó que `jwebserver` sirve `main.js` y `RoomPage.js` con tipo
+`text/javascript`.
+
+### Verificación y alcance
+
+- `node --test frontend/test/*.test.mjs` pasó con siete pruebas: las cinco
+  pruebas de T012 y las dos nuevas pruebas del fake multi-sesión.
+- `node --check` pasó en `main.js`, `RoomPage.js` y `FakeRoomServicePort.js`.
+- En dos páginas de navegador servidas por `jwebserver`, una sesión creó una sala
+  y la segunda la encontró en la lista y se unió. Se comprobó el color asignado,
+  el tablero inicial, la actualización de estado y los dos resultados de tablas:
+  rechazar dejó la partida en curso y aceptar terminó por acuerdo.
+- La sesión de blancas movió el peón de `e2` a `e4`; el tablero reflejó la
+  posición, el turno pasó a negras y no quedó ninguna casilla seleccionada.
+- Se envió un alias vacío desde el formulario y el error se mostró en español.
+- Las respuestas HTTP de los módulos fuente comprobados usaron `text/javascript`.
+- T013 usa únicamente el fake. No conecta la interfaz a Javalin, no implementa
+  unión por código ni polling/heartbeat periódico; esos comportamientos quedan
+  para T014.
+
+**Commit:** `feat: build demo chess room UI`.
 
 ---
 
@@ -1261,4 +1362,4 @@ archivos que los implementan, las decisiones relevantes, qué se dejó fuera, la
 prueba roja y verde, la revisión, el comando de verificación y el identificador de
 commit. Así el documento servirá como guía de estudio y como material para preparar
 la defensa, además de ser un historial legible del desarrollo. Quedan por
-documentar T013–T018.
+documentar T014–T018.

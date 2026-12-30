@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { FakeRoomServicePort } from "../src/testing/FakeRoomServicePort.mjs";
-import { HttpRoomServiceAdapter } from "../src/infrastructure/HttpRoomServiceAdapter.mjs";
-import { RoomUseCases } from "../src/application/RoomUseCases.mjs";
+import { FakeRoomServicePort } from "../src/testing/FakeRoomServicePort.js";
+import { HttpRoomServiceAdapter } from "../src/infrastructure/HttpRoomServiceAdapter.js";
+import { RoomUseCases } from "../src/application/RoomUseCases.js";
 
 const baseUrl = process.env.CHESS_API_URL;
 if (!baseUrl) {

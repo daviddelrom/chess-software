@@ -162,10 +162,27 @@ slug: sistema-salas-ajedrez
 - green: la suite Node pasó con 5 pruebas para sustitución del puerto, peticiones HTTP, cabecera de sesión, rutas, cuerpos y errores.
 - triangulation: el mismo `RoomUseCases` trabajó con `FakeRoomServicePort` y `HttpRoomServiceAdapter`; se comprobó que el fake no llama `fetch` y que un doble estructural también se puede inyectar.
 - integration: con Javalin real iniciado por `./mvnw exec:java`, `CHESS_API_URL=http://localhost:8080 node frontend/test/room-service-backend.integration.mjs` creó una sala, listó, unió, consultó estado y envió una jugada. Se retiró la base `data/chess.db` recién creada para la prueba.
-- files: `frontend/src/application/RoomServicePort.mjs`, `RoomUseCases.mjs`, `frontend/src/infrastructure/HttpRoomServiceAdapter.mjs`, `frontend/src/testing/FakeRoomServicePort.mjs`; pruebas en `frontend/test/room-use-cases.test.mjs` y `room-service-backend.integration.mjs`.
+- files: `frontend/src/application/RoomServicePort.js`, `RoomUseCases.js`, `frontend/src/infrastructure/HttpRoomServiceAdapter.js`, `frontend/src/testing/FakeRoomServicePort.js`; pruebas en `frontend/test/room-use-cases.test.mjs` y `room-service-backend.integration.mjs`.
 - risk: nivel 1 según la tabla del plan.
 - review: la UI no importa `fetch` ni construye rutas; los tokens se envían solo como Authorization; la API Java y el dominio permanecen independientes del frontend.
 - controls: 5 pruebas nativas Node pasaron; integración del adaptador con el backend real pasó; `./mvnw clean verify` pasó con 140 pruebas Java; `git diff --check` pasó después de actualizar la documentación.
-- decision: no añadir framework ni runner de terceros; usar módulos `.mjs` y `node:test`. `getGameHistory` queda en la forma del puerto/adaptador, pero su respuesta funcional se habilita con la ruta de T015.
+- decision: no añadir framework ni runner de terceros; usar módulos JavaScript nativos y `node:test`. Los módulos fuente usan `.js` con `"type": "module"` en `frontend/package.json` para que `jwebserver` los sirva con un tipo MIME aceptado; los tests conservan `.mjs`. `getGameHistory` queda en la forma del puerto/adaptador, pero su respuesta funcional se habilita con la ruta de T015.
 - traceability: Constitución §2.8–2.9.
 - commit: `feat: separate frontend service port and adapters`.
+
+## T013 — 2026-12-30
+
+- status: complete
+- red: las pruebas iniciales de dos sesiones fallaron porque el fake anterior solo devolvía respuestas estáticas y no compartía el estado de salas.
+- green: `node --test frontend/test/*.test.mjs` pasó con 7 pruebas, incluidas las 5 de T012 y las 2 nuevas del fake multi-sesión.
+- implementation: se añadió una página española con lobby, selección explícita de sala, tablero, estado y acciones de tablas. `RoomPage` coordina la UI con `RoomUseCases`; `main.js` la compone con el fake.
+- fake: `FakeRoomServicePort` comparte salas mediante `localStorage`, mientras cada página conserva su sesión con `sessionStorage`. Se cubren creación, listado, unión, movimiento de demostración y oferta/rechazo/aceptación de tablas.
+- integration: dos páginas abiertas con `jwebserver -d frontend -p 8000` crearon y seleccionaron la misma sala; se verificaron tablero, lado asignado, una jugada que actualiza la posición y el turno, rechazo que conserva la partida activa, aceptación que termina por acuerdo y error visible por alias vacío.
+- compatibility: el navegador rechazaba módulos `.mjs` servidos por `jwebserver` con tipo MIME genérico. Se renombraron módulos fuente a `.js`, se configuró `"type": "module"` y se comprobó `text/javascript` para los recursos consultados.
+- files: `frontend/index.html`, `frontend/styles.css`, `frontend/package.json`, `frontend/src/application/RoomPage.js`, `frontend/src/main.js`, `frontend/src/testing/FakeRoomServicePort.js`, `frontend/test/fake-room-service-port.test.mjs`; también se actualizaron los imports y extensiones de los módulos fuente de T012.
+- risk: nivel 1 según la tabla del plan; el modo visual todavía usa solo datos de demostración.
+- review: inserción de alias y mensajes con `textContent`; los controles de tablas dependen de estado de partida y oferta; la UI no importa ni usa el adaptador HTTP en esta tarea.
+- controls: 7 pruebas Node, `node --check` de los tres módulos principales, `./mvnw clean verify` con 140 pruebas Java y `git diff --check` pasaron; validación manual en dos sesiones cubrió crear/listar/unirse, movimiento de demostración, rechazo/aceptación de tablas y error visible.
+- decision: no instalar framework ni runner de terceros; mantener la interfaz nativa y postergar conexión HTTP, polling y heartbeat para T014.
+- traceability: AC2, AC3, AC9, AC11, AC12, AC13, AC14.
+- commit: `feat: build demo chess room UI`.

@@ -3,12 +3,121 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Ajedrez en línea</title>
+    <meta name="theme-color" content="#17251e">
+    <title>Ajedrez entre personas</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./src/main.js"></script>
 </head>
 <body>
-    <main>
-        <h1>Ajedrez en línea</h1>
-        <p>La interfaz de salas se está preparando.</p>
+    <header class="site-header">
+        <a class="brand" href="./" aria-label="Ajedrez entre personas, inicio">
+            <span class="brand-mark" aria-hidden="true">♞</span>
+            <span>Jaque <strong>Mate</strong></span>
+        </a>
+        <span class="header-note">Partidas entre personas</span>
+    </header>
+
+    <main class="page-shell">
+        <section class="intro" aria-labelledby="page-title">
+            <p class="eyebrow">AJEDREZ EN LÍNEA</p>
+            <h1 id="page-title">Una partida empieza<br>con una buena jugada.</h1>
+            <p class="intro-copy">Crea una sala o elige una abierta para jugar con otra persona.</p>
+        </section>
+
+        <p id="error-message" class="error-message" role="alert" aria-live="assertive" hidden></p>
+
+        <section class="lobby" aria-labelledby="lobby-title">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">ANTES DE JUGAR</p>
+                    <h2 id="lobby-title">Encuentra tu mesa</h2>
+                </div>
+                <span class="local-badge"><span aria-hidden="true"></span> Modo demostración</span>
+            </div>
+
+            <div class="lobby-grid">
+                <form id="create-room-form" class="create-card" novalidate>
+                    <div class="card-icon" aria-hidden="true">＋</div>
+                    <h3>Crea una sala</h3>
+                    <p>Elige un alias para preparar una partida nueva.</p>
+                    <label for="player-alias">Tu alias</label>
+                    <input id="player-alias" name="alias" type="text" maxlength="32"
+                           autocomplete="nickname" placeholder="Por ejemplo, Alex">
+                    <button class="button button-primary" type="submit">Crear sala</button>
+                </form>
+
+                <section class="rooms-card" aria-labelledby="rooms-title">
+                    <div class="rooms-heading">
+                        <div>
+                            <h3 id="rooms-title">Salas abiertas</h3>
+                            <p>Elige una mesa con sitio disponible.</p>
+                        </div>
+                        <button id="refresh-rooms" class="icon-button" type="button" aria-label="Actualizar salas">
+                            <span aria-hidden="true">↻</span>
+                        </button>
+                    </div>
+                    <ul id="room-list" class="room-list" aria-live="polite">
+                        <li class="empty-state">Cargando salas…</li>
+                    </ul>
+                </section>
+            </div>
+        </section>
+
+        <section id="room-panel" class="game-panel" aria-labelledby="game-title" hidden>
+            <div class="game-heading">
+                <div>
+                    <p class="eyebrow">TU PARTIDA</p>
+                    <h2 id="game-title">Sala <span id="room-code"></span></h2>
+                    <p class="seat-label">Juegas con <strong id="player-color"></strong></p>
+                </div>
+                <button id="refresh-room-state" class="button button-secondary" type="button">
+                    Actualizar partida
+                </button>
+            </div>
+
+            <div class="game-grid">
+                <div class="board-wrap">
+                    <div class="board-topline">
+                        <span id="turn-status">Esperando turno</span>
+                        <span id="room-status" class="status-pill">Esperando rival</span>
+                    </div>
+                    <div id="chessboard" class="chessboard" role="group" aria-label="Tablero de ajedrez"></div>
+                    <div class="board-bottomline">
+                        <span id="turn-hint">Espera a que comience la partida.</span>
+                        <span id="move-count">0 movimientos</span>
+                    </div>
+                </div>
+
+                <aside class="game-sidebar" aria-label="Estado de la partida">
+                    <section class="sidebar-card">
+                        <p class="eyebrow">OPONENTE</p>
+                        <p id="opponent-presence" class="opponent-presence">Esperando al rival</p>
+                        <p class="sidebar-note">La sala se conserva mientras esperas.</p>
+                    </section>
+                    <section class="sidebar-card draw-card">
+                        <p class="eyebrow">TABLAS</p>
+                        <p id="draw-offer-status" class="draw-offer-status">Sin oferta de tablas pendiente.</p>
+                        <button id="offer-draw" class="button button-secondary full-width" type="button" hidden>
+                            Proponer tablas
+                        </button>
+                        <div id="draw-response-actions" class="draw-actions" hidden>
+                            <button id="accept-draw" class="button button-primary" type="button">
+                                Aceptar tablas
+                            </button>
+                            <button id="reject-draw" class="button button-secondary" type="button">
+                                Rechazar tablas
+                            </button>
+                        </div>
+                    </section>
+                    <p class="demo-note">Esta interfaz usa datos de demostración. La partida real se conectará en el siguiente paso.</p>
+                </aside>
+            </div>
+        </section>
+
+        <footer class="page-footer">
+            <span>Hecho para disfrutar cada movimiento.</span>
+            <span>Sin reloj · Dos personas · Una partida</span>
+        </footer>
     </main>
 </body>
 </html>
